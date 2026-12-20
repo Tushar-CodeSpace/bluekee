@@ -14,8 +14,6 @@ No CUDA toolkit, CMake, or `libssl-dev` is required.
 
 ## Option 1: Debian / Ubuntu (`apt install` & `apt update`)
 
-> **Note:** The signed APT repository is published automatically by `.github/workflows/release.yml` when a `v*` release tag is pushed with `APT_GPG_PRIVATE_KEY` configured in GitHub Secrets. Until the first signed release is live, use **Option 2 (Build from Source)**.
-
 Quick setup (one line):
 
 ```bash

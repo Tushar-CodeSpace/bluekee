@@ -84,13 +84,13 @@ Measured on an **AMD Ryzen 5 5500U** (6 physical cores / 12 threads, CPU-only, 1
 
 ## Installation & Quick Start
 
-### Debian / Ubuntu (`apt install`, after signed `v*` release)
+### Debian / Ubuntu (`apt install` & `apt update`)
 
 ```bash
 curl -fsSL https://tushar-codespace.github.io/bluekee/install-apt.sh | sudo bash
 ```
 
-> Published automatically by [release.yml](.github/workflows/release.yml) when a `v*` tag is pushed with `APT_GPG_PRIVATE_KEY` configured. See [docs/installation.md](docs/installation.md) for manual keyring setup and `systemd` service configuration.
+See [docs/installation.md](docs/installation.md) for manual keyring setup and `systemd` service configuration.
 
 ### Build from Source (Recommended for Best CPU Speed)
 
