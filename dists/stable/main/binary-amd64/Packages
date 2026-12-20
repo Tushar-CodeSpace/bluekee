@@ -1,0 +1,19 @@
+Package: bluekee
+Version: 0.1.0
+Architecture: amd64
+Maintainer: Tushar Kanti Acharyya <tushar.codespace@gmail.com>
+Installed-Size: 10988
+Depends: libc6
+Filename: pool/main/b/bluekee/bluekee_0.1.0_amd64.deb
+Size: 3207996
+MD5sum: 79cf42dee04dc3a3aaefb61b8804e64b
+SHA1: 5eb493c22756f8beee787bc57d386f66871ac897
+SHA256: c5c11a281c522183da416122d788fd30041ee34067a3e093c9da0f41172e2b88
+Section: utils
+Priority: optional
+Homepage: https://github.com/Tushar-CodeSpace/bluekee
+Description: Pure-Rust, CPU-first local LLM runtime and Ollama replacement
+ Single-binary local LLM runtime powered by Candle with zero C++/CMake
+ dependencies, Ollama and OpenAI compatible HTTP APIs, live memory
+ planning (bluekee doctor), MoE support, and layer-by-layer disk streaming.
+

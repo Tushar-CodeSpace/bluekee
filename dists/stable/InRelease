@@ -1,0 +1,51 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Sun, 20 Dec 2026 19:29:43 +0000
+Description: APT repository for bluekee (Pure-Rust Local LLM Runtime)
+Label: bluekee
+Origin: bluekee
+Suite: stable
+MD5Sum:
+ 4308ae46bd9c5cb9909455e4a11197dc              214 Release
+ bd01529cb490fa793812df0ee0ecb8be              759 main/binary-amd64/Packages
+ df715de2457ecda45be714421f63b1aa              546 main/binary-amd64/Packages.gz
+ 49c1acefbdc9d5b28def93f9a13ae676              758 main/binary-arm64/Packages
+ e7cb23f9cec8f9bf79278311ef8044f7              544 main/binary-arm64/Packages.gz
+SHA1:
+ bfa9438d81ba957afd0a45ad7fdca23a40895c15              214 Release
+ 4329c6acac396f419ebf728092890ddd1ee33118              759 main/binary-amd64/Packages
+ 00352323e2cd56c110d7e7a84cdf19e92bddd8df              546 main/binary-amd64/Packages.gz
+ 6cf04b97e950c852ce6ca0a1c2cfd5a8daa43080              758 main/binary-arm64/Packages
+ 5e77e7b103926ed5a887b79524ddb15d43afaea9              544 main/binary-arm64/Packages.gz
+SHA256:
+ 9bf6eed382583373ae6d81847ef35170a76c5de5fa041f2660329062c1a7b6a8              214 Release
+ e305f0b7a6669b56426c6d1f34706d668fabcb14661a65b31fe2c37be2e02d71              759 main/binary-amd64/Packages
+ fc656b4c2e4102dc334a61566a34e59c931c3d8253f8b3b86d251bf9263e292d              546 main/binary-amd64/Packages.gz
+ 42367f6d91ef26331e5983312015c449bd3876e84170692bfff793b79da57317              758 main/binary-arm64/Packages
+ 45cfc18f535a4c5ff4e3d8bb748d73b0da63ea9486a0bbafc03fe7cf469e40f0              544 main/binary-arm64/Packages.gz
+SHA512:
+ 4de3cad57c12f54c4caa0af871a53aed47881f2ac0fa5a79b5cb7b036a38f92beec7ddbdc9529319dd16f2f7c491b1309b559a92f342d08d077f846a5cdf6e01              214 Release
+ 1aeeb7f8ae3e91f2d70a0d28f8c8937289851bb0e26450439e20dcec01eb8ccb54349a004f26c4a2aae504170dc8925460a0054557b5bd4a2f33fd1e506a3bf5              759 main/binary-amd64/Packages
+ 86ad2ebc96248217368ce694a4beeb064acb6c622562ad924d39afa7469cd28f844970eabb3076e6a7f8bc332deea65f3437e4b8efa5af5acee9008b4ef4ee7e              546 main/binary-amd64/Packages.gz
+ 0a8197aff025e7bc2d3a1a29a87ef8f26fa80694086585826383e0f4f49174106cefe80e06f71f9c79b9699e4ed1f6afa9eea154af69d2724a5bd23654716066              758 main/binary-arm64/Packages
+ f98bb83e54509ecced524787b47a1987ca441423dff4e2869863a1005711f43a54b922849f7de7b4dc73dc4caac23a3bfc3ae92cc06e43a9a1dfff6f3193c6db              544 main/binary-arm64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEszGC8YJD60QnlcOmDKgi1YKWLj0FAmsoLKcACgkQDKgi1YKW
+Lj2dMRAA2EdCrnKu1APU7ayWSpH5b+0kUrY0L7sRNp5o5dP4ijUPK8yg8hXg0pOT
+uHKGleV0UyxS3GLLQ3OIe9gAlMNSEKnyFYk9B/UqLyz63rcfcMQL/qOGAUIKEZpF
+5D218sVz1aD++XD6ilQU8X/F0slAhUuRNkkesMsQrFLM913paLDuXDRCn5D2LfgD
+fkAAr5s+sGY0A8AT0KSB3Xnac4BZNcDno13v4raKaxPPNPSXq7qeQAOZaO8Izgn4
+MvMkML82bCbYu2kRs/ZmWKpZL5qQj7dCaC8KYnPHL8C/wguQCEzakGGHMlgks/Gh
+eWXSsoJpBZDsyqQoLRP1QKqa9fGDfrmKPdok5Lv1tnJoW7/pYYwD5O4f5eQ26XX/
+Gp8cIo5FUQExYlb1qr2xtA9FA/fJmk1IJRckRXZ3M4yd9AseQruC3+lZAv6wrg5S
+lKKtFm3KMMwxuLBPOxmxUUBFvKUz+b8oKyFIxwjfwYCm75UB5TJe+L5wpPaSUZBL
+D3RqSQ4VSkzXuFIeflKhybGjqoW9H0nQerA8OFLnqjvx4tOatAY10pC80a4AUfZP
+q/m8NWJtTF0yNoLWRMBhiYXTjqNPhf1e9wIwP33WuXnTFmENpy1k0IEh2RdEW2gj
+wuzKsIfru0gKm5j4x2mSAhDw+G3KmvZnSzz2YBoon0qhuBDROjY=
+=3EFB
+-----END PGP SIGNATURE-----
