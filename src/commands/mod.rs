@@ -1,5 +1,6 @@
 pub mod bench;
 pub mod doctor;
+mod line_editor;
 pub mod models;
 pub mod repl;
 pub mod run;

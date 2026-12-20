@@ -1,6 +1,5 @@
-use std::io::{self, BufRead, Write};
-
 use super::human_bytes;
+use super::line_editor::{LineEditor, ReadOutcome};
 use super::run::{drain_stream_to_stdout, print_stats};
 use crate::client::ApiClient;
 use crate::engine::{EngineManager, GenerationParams};
@@ -19,32 +18,31 @@ pub async fn run_repl(
     engine: EngineManager,
 ) -> Result<()> {
     if client.is_none() {
-        eprint!("Loading {model}...");
-        let _ = io::stderr().flush();
+        eprintln!("Loading {model}...");
         let (_, info) = engine.get_or_load(model, Some(None)).await?;
-        eprintln!(" ready ({}, {})", info.architecture, info.quantization);
+        eprintln!("Ready ({}, {})", info.architecture, info.quantization);
     } else {
         println!("Connected to bluekee server for '{model}'.");
     }
-    println!("Type /bye to exit, /help for commands.\n");
+    println!("Type /bye to exit, /help for commands. Use ↑/↓ for prompt history.\n");
 
     let mut history: Vec<ChatMessage> = Vec::new();
-    let stdin = io::stdin();
+    let mut editor = LineEditor::new(LineEditor::default_history_path());
 
     loop {
-        print!(">>> ");
-        let _ = io::stdout().flush();
-
-        let mut line = String::new();
-        let n = stdin.lock().read_line(&mut line)?;
-        if n == 0 {
-            println!();
-            break;
-        }
+        let line = match editor.read_line(">>> ")? {
+            ReadOutcome::Line(s) => s,
+            ReadOutcome::Interrupted => continue,
+            ReadOutcome::Eof => {
+                println!();
+                break;
+            }
+        };
         let input = line.trim();
         if input.is_empty() {
             continue;
         }
+        editor.push_history(input);
 
         match input {
             "/bye" | "/exit" | "/quit" => break,
@@ -63,6 +61,9 @@ pub async fn run_repl(
                 );
                 println!("  /show info|system|parameters|template|license");
                 println!("  /help                          Show this help");
+                println!(
+                    "Keys: ↑/↓ history, ←/→ move, Home/End, Ctrl-W delete word, Ctrl-C clear line, Ctrl-D exit"
+                );
                 continue;
             }
             _ if input.starts_with("/system ") => {
