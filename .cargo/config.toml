@@ -1,0 +1,4 @@
+# Optimize local CPU builds for this machine's ISA (AVX2/FMA/F16C/BMI2 on x86_64).
+# Comment this out if building portable binaries to distribute to older CPUs.
+[build]
+rustflags = ["-C", "target-cpu=native"]

@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest a new backend, CPU optimization, CLI command, or API parity feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What are you trying to do on CPU / low-GPU hardware?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the feature, flag, or API behavior you would like.
+    validations:
+      required: true
