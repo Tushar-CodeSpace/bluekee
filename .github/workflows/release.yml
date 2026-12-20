@@ -125,17 +125,16 @@ jobs:
               gzip -k -f "$BIN_DIR/Packages"
             done
 
-            cat > "$APT_DIR/apt-ftparchive.conf" <<'CONF'
-            APT::FTPArchive::Release {
-              Origin "bluekee";
-              Label "bluekee";
-              Suite "stable";
-              Codename "stable";
-              Architectures "amd64 arm64";
-              Components "main";
-              Description "APT repository for bluekee (Pure-Rust Local LLM Runtime)";
-            };
-            CONF
+            printf '%s\n' \
+              'APT::FTPArchive::Release {' \
+              '  Origin "bluekee";' \
+              '  Label "bluekee";' \
+              '  Suite "stable";' \
+              '  Codename "stable";' \
+              '  Architectures "amd64 arm64";' \
+              '  Components "main";' \
+              '  Description "APT repository for bluekee (Pure-Rust Local LLM Runtime)";' \
+              '};' > "$APT_DIR/apt-ftparchive.conf"
 
             (cd "$APT_DIR" && apt-ftparchive -c apt-ftparchive.conf release dists/stable > dists/stable/Release)
             rm -f "$APT_DIR/apt-ftparchive.conf"
