@@ -20,7 +20,7 @@ All error responses return JSON:
 ### Model Management
 
 - `GET /api/tags` — Lists all models in Bluekee's store and discovered external Ollama stores.
-- `GET /api/ps` — Lists currently loaded models, including `context_length`, `expires_at`, and runtime `mode` (`full-ram`, `full-ram (MoE)`, or `streaming (k/N layers cached)`).
+- `GET /api/ps` — Lists currently loaded models, including `context_length`, `expires_at`, and runtime `mode` (`full-ram`, `full-ram (N layers, quant-embd)`, `full-ram (MoE)`, or `streaming (k/N layers cached)`).
 - `POST /api/show` — Returns `license`, `modelfile`, `parameters`, `template`, `system`, `details`, `model_info`, `capabilities`, `modified_at`.
   ```json
   { "model": "qwen2.5:0.5b", "verbose": false }
@@ -60,7 +60,8 @@ Generates a completion (NDJSON streaming by default; set `"stream": false` for a
 
 Supported fields:
 - `model` (required), `prompt`, `suffix` (FIM `<|fim_prefix|>...<|fim_suffix|>...<|fim_middle|>`), `system`, `raw`
-- `format`: `"json"` or a JSON Schema object
+- `POST` requests work with or without `-H "Content-Type: application/json"` (middleware injects `application/json` for headerless `curl -d` compatibility, matching Ollama).
+- `format`: `"json"` or a JSON Schema object (non-streaming responses run `sanitize_json_output()` to strip markdown fences and extract valid `{...}`/`[...]`)
 - `think`: `true` separates `<think>...</think>` blocks into `thinking` (non-streaming)
 - `context`: token ID array returned from prior call for exact continuation
 - `keep_alive`: seconds (number), duration string (`"5m"`, `"1h"`), `0` (unload), or `-1` (keep forever)

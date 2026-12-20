@@ -180,12 +180,12 @@
           <div class="stat-label">Idle server RSS (~3× lower than Ollama's 21.6–22.8 MB)</div>
         </div>
         <div class="card">
-          <div class="stat-val orange">1.71 GB</div>
-          <div class="stat-label">Peak RSS for qwen2.5:3b in streaming mode (6/36 layers cached)</div>
+          <div class="stat-val orange">1.24 GB</div>
+          <div class="stat-label">Peak RSS for qwen2.5:3b in streaming mode (6/36 layers · 38% lower than Ollama)</div>
         </div>
         <div class="card">
-          <div class="stat-val">33.8 tok/s</div>
-          <div class="stat-label">qwen2.5:0.5b decode on Ryzen 5 5500U CPU (6 physical cores)</div>
+          <div class="stat-val">35.7 tok/s</div>
+          <div class="stat-label">qwen2.5:0.5b decode on Ryzen 5 5500U CPU (575 ms load · 566.8 MB RSS)</div>
         </div>
       </div>
     </section>
@@ -194,8 +194,8 @@
       <h2>Highlights</h2>
       <div class="grid-2">
         <div class="card">
-          <h3>CPU-First &amp; Native SIMD</h3>
-          <p>Compiles with <code>-C target-cpu=native</code> and fat LTO. Automatically tunes Rayon/Candle threads to physical cores to prevent SMT cache thrashing.</p>
+          <h3>CPU-First, <code>quant-embd</code> &amp; SIMD</h3>
+          <p>Compiles with <code>-C target-cpu=native</code> and fat LTO. Resident <code>quant-embd</code> shares tied quantized embeddings, tunes threads to physical cores, and sets <code>MALLOC_ARENA_MAX=2</code>.</p>
         </div>
         <div class="card">
           <h3>Layer-by-Layer Disk Streaming</h3>
@@ -228,20 +228,25 @@
           <tr>
             <th>Metric (<code>qwen2.5:3b Q4_K_M</code>)</th>
             <th>Ollama 0.40.21 (snap)</th>
-            <th>bluekee 0.1.0 (Full RAM)</th>
-            <th>bluekee 0.1.0 (Streaming 6/36)</th>
+            <th>bluekee 0.1.0 (<code>quant-embd</code> 36/36)*</th>
+            <th>bluekee 0.1.0 (Streaming 6/36)*</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td>Install footprint</td><td>2.54 GB</td><td><strong>11 MB</strong></td><td><strong>11 MB</strong></td></tr>
+          <tr><td>Install footprint</td><td>2.54 GB</td><td><strong>11 MB</strong> (3.2 MB .deb)</td><td><strong>11 MB</strong></td></tr>
           <tr><td>Idle server RSS</td><td>21.6–22.8 MB</td><td><strong>7.1 MB</strong></td><td><strong>7.1 MB</strong></td></tr>
-          <tr><td>Cold load time</td><td>4,630 ms</td><td>4,717 ms</td><td><strong>1,104 ms</strong></td></tr>
-          <tr><td>Turn 1 prefill (46 tok)</td><td><strong>51.9 tok/s</strong></td><td>11.5 tok/s</td><td>7.8 tok/s (30 tok)</td></tr>
-          <tr><td>Turn 1 decode</td><td><strong>12.1 tok/s</strong></td><td>7.4 tok/s</td><td>0.4 tok/s (10 tok)</td></tr>
-          <tr><td>Turn 2 warm KV prefill</td><td><strong>409.4 ms</strong> (273.6 tok/s)</td><td>419.8 ms (264.4 tok/s)</td><td>—</td></tr>
-          <tr><td>Loaded RSS</td><td>2.02 GB</td><td>5.31 GB</td><td><strong>1.71 GB</strong></td></tr>
+          <tr><td>Cold load time</td><td>4,630 ms</td><td><strong>783 ms</strong> (5.9× faster)</td><td><strong>793 ms</strong> (5.8× faster)</td></tr>
+          <tr><td>Turn 1 prefill</td><td><strong>51.9 tok/s</strong></td><td>10.3 tok/s</td><td>8.9 tok/s</td></tr>
+          <tr><td>Turn 1 decode</td><td><strong>12.1 tok/s</strong></td><td><strong>8.5 tok/s</strong></td><td>0.6 tok/s</td></tr>
+          <tr><td>Turn 2 warm KV prefill</td><td><strong>409.4 ms</strong></td><td><strong>412.4 ms</strong> (~tied, 93/111 reused)</td><td>—</td></tr>
+          <tr><td>Loaded / Peak RSS</td><td>2.02 GB</td><td>3.74 GB (<code>run</code>, <code>MALLOC_ARENA_MAX=2</code>)</td><td><strong>1.24 GB</strong> (38% lower)</td></tr>
         </tbody>
       </table>
+      <p style="color:var(--muted); font-size:0.88rem; margin-top:6px;">
+        *<code>quant-embd</code> shares a single <code>Arc&lt;QTensor&gt;</code> for tied <code>token_embd.weight</code>/<code>output.weight</code> (default for <code>qwen2</code> &amp; <code>llama</code>).
+        Also live-tested: <code>qwen2.5:0.5b</code> (<strong>575 ms</strong> load · <strong>35.7 tok/s</strong> · <strong>566.8 MB</strong> RSS) and <code>llama3.2:1b</code> (<strong>17.5 tok/s</strong> full RAM · <strong>1.04 GB</strong> RSS streaming 4/16).
+        On <code>qwen2.5:3b</code>, Candle 0.11.1's <code>QTensor::repacked_qs</code> lazily caches a second quantized copy on first <code>forward()</code> (~1.8 GB above raw weights); two-turn <code>bench</code> peaked at 4.07 GB with <code>MALLOC_ARENA_MAX=2</code>.
+      </p>
       <img class="doc-img" src="images/comparison-decision-guide.png" alt="When to Choose Each Local LLM Mode and Runtime">
     </section>
 

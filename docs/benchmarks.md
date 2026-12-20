@@ -34,10 +34,10 @@ Same options: `temperature: 0`, `repeat_penalty: 1.0`, `num_ctx: 2048`.
 | Cold model load | `4,630 ms` | `4,717 ms` | **`783 ms`** *(5.9× faster)* | **`793 ms`** *(5.8× faster)* |
 | Turn 1 prefill | **`51.9 tok/s`** | `11.5 tok/s` | `10.3 tok/s` | `8.9 tok/s` |
 | Turn 1 decode | **`12.1 tok/s`** | `7.4 tok/s` | **`8.5 tok/s`** | `0.6 tok/s` |
-| Turn 2 warm KV prefill | **`409.4 ms`** | `419.8 ms` *(~tied)* | — | — |
-| Loaded / Peak RSS | `2.02 GB` | `5.31 GB` | `3.74 GB` *(`MALLOC_ARENA_MAX=2`)* | **`1.24 GB`** *(38% lower than Ollama)* |
+| Turn 2 warm KV prefill | **`409.4 ms`** | `419.8 ms` *(~tied)* | **`412.4 ms`** *(~tied, `bench`)* | — |
+| Loaded / Peak RSS | `2.02 GB` | `5.31 GB` | `3.74 GB` *(`run`)* / `4.07 GB` *(`bench`, env `MALLOC_ARENA_MAX=2`)* | **`1.24 GB`** *(38% lower than Ollama)* |
 
-*\*`quant-embd` shares a single `Arc<QTensor>` for tied `token_embd.weight` / `output.weight` and keeps embeddings quantized. On `qwen2.5:3b`, Candle 0.11.1's `QTensor::repacked_qs` lazily caches a second quantized copy on first `forward()` for SIMD GEMV acceleration — accounting for ~1.8 GB above raw file size.*
+*\*`quant-embd` shares a single `Arc<QTensor>` for tied `token_embd.weight` / `output.weight` and keeps embeddings quantized. On `qwen2.5:3b`, Candle 0.11.1's `QTensor::repacked_qs` lazily caches a second quantized copy on first `forward()` for SIMD GEMV acceleration — accounting for ~1.8 GB above raw file size. During two-turn `bluekee bench` (reusing 93/111 tokens in `412.4 ms`), Peak RSS was `4.07 GB` with `MALLOC_ARENA_MAX=2` in the process environment (`4.37 GB` without it in env).*
 
 ---
 
@@ -61,7 +61,7 @@ Same options: `temperature: 0`, `repeat_penalty: 1.0`, `num_ctx: 2048`.
 - **Tiny footprint**: `11 MB` pure-Rust binary (`3.2 MB` `.deb`) vs `2.54 GB` Ollama snap (**~236× smaller**).
 - **Fast cold load**: **`575 ms`** (`0.5b`) and **`783 ms`** (`3b`) with `quant-embd` resident mode (**~6× faster** than Ollama's `4.63 s` on `3b`).
 - **Low idle & streaming RSS**: **`7.1 MB`** idle RSS; **`566.8 MB`** on `0.5b` full-RAM; **`1.24 GB`** on `3b` streaming 6/36 (38% lower than Ollama's `2.02 GB`).
-- **Matched warm Turn-2 KV prefill**: `419.8 ms` vs Ollama's `409.4 ms` on `qwen2.5:3b`.
+- **Matched warm Turn-2 KV prefill**: `412.4 ms` (`quant-embd` `bench`, reusing **93 / 111** tokens) vs Ollama's `409.4 ms` on `qwen2.5:3b`.
 - **Zero C++/CMake build dependencies**.
 
 ### Where Ollama wins today (and why)

@@ -15,7 +15,10 @@
    - Tracks the exact prior chat turn and appends only the new suffix tokens on follow-up turns, avoiding full-history re-prefill.
 4. **Chunked Prefill**
    - Splits long prompts into cache-friendly chunks (default `128` tokens; override with `--prefill-chunk` or `BLUEKEE_PREFILL_CHUNK`) to cap peak attention memory.
-5. **Single Resident Model by Default**
+5. **Resident `quant-embd` Mode & Allocator Tuning**
+   - Default for `qwen2` and `llama` models that fit in RAM: keeps `token_embd.weight` quantized, shares a single `Arc<QTensor>` when embeddings are tied, skips LRU bookkeeping when all layers are pinned, and clamps default `ctx` to `2048` on ≤12 GB RAM (`4096` otherwise).
+   - Sets `MALLOC_ARENA_MAX=2` by default (in code and `packaging/systemd/bluekee.service`) to cut glibc multi-thread arena RSS overhead.
+6. **Single Resident Model by Default**
    - `BLUEKEE_MAX_LOADED=1` evicts the least-recently-used model before loading a new one so switching models doesn't push your laptop into swap.
 
 ## Diagnosing Your Machine: `bluekee doctor`
@@ -65,19 +68,28 @@ When a model doesn't fit inside `MemAvailable` (minus a 768 MB OS reserve), `blu
 
 | Model Size (`Q4_K_M`) | Approx. Disk / RAM | Experience on 6-core CPU |
 | --- | --- | --- |
-| `0.5B` (e.g., `qwen2.5:0.5b`) | ~0.4 GB / ~0.8 GB | Very fast (~28–33 tok/s) |
-| `1B – 1.5B` (e.g., `llama3.2:1b`, `qwen2.5:1.5b`) | ~0.8–1.0 GB / ~1.5 GB | Snappy daily driver |
-| `3B` (e.g., `qwen2.5:3b`, `llama3.2:3b`) | ~2.0 GB / ~2.6 GB | Usable, good quality |
+| `0.5B` (e.g., `qwen2.5:0.5b`) | ~0.4 GB / ~0.57 GB RSS | Very fast (`35.7 tok/s`, `575 ms` load) |
+| `1B – 1.5B` (e.g., `llama3.2:1b`, `qwen2.5:1.5b`) | ~0.8–1.0 GB / ~1.0–2.4 GB RSS | Snappy daily driver (`17.5 tok/s` full RAM, `1.04 GB` streaming 4/16) |
+| `3B` (e.g., `qwen2.5:3b`, `llama3.2:3b`) | ~2.0 GB / ~3.74 GB RSS* | Usable (`8.5 tok/s` full RAM, `1.24 GB` streaming 6/36) |
 | `7B – 8B` | ~4.5–4.9 GB / ~5.5+ GB | Tight; use low `--ctx` or streaming |
 | `14B+` dense | ~8.5–40+ GB | Auto-switches to streaming (SSD-bandwidth bound) |
 
-## Measured Benchmarks (AMD Ryzen 5 5500U, `qwen2.5:0.5b` `Q4_K_M`)
+*\*On `qwen2.5:3b`, Candle `0.11.1`'s `QTensor::repacked_qs` lazily caches a second quantized copy on first `forward()` for SIMD GEMV acceleration (~1.8 GB above raw weights).*
 
-| Scenario | Load | Prefill | Decode | Notes |
+## Measured Benchmarks (AMD Ryzen 5 5500U)
+
+| Scenario | Load | Prefill | Decode | Peak RSS |
 | --- | --- | --- | --- | --- |
-| Full RAM, Turn 1 (`bench --tokens 48`) | `1706 ms` | `46 tok` in `821.9 ms` (`56.0 tok/s`) | `28.9 tok/s` | 6 physical cores |
-| Full RAM, Turn 2 (warm KV-cache) | — | `18 new tok` in `307.2 ms` | `29.6 tok/s` | **93 / 111 prompt tokens reused** (6× faster than cold Turn 2 `1819.7 ms`) |
-| Streaming (`--streaming-layers 2`, 2/24 layers) | `757 ms` | `30 tok` @ `45.1 tok/s` | `2.3–2.7 tok/s` | With scoped background prefetch (`45.1` vs `37.7 tok/s` prefill without prefetch) |
+| `qwen2.5:0.5b` (`quant-embd` 24/24) | **`575 ms`** | `46.4 tok/s` | **`35.7 tok/s`** | **`566.8 MB`** |
+| `qwen2.5:0.5b` (streaming 2/24) | `776 ms` | `44.4 tok/s` | `2.5 tok/s` | **`551.7 MB`** |
+| `llama3.2:1b` (full RAM, `ctx=2048`) | `3,563 ms` | `30.2 tok/s` | **`17.5 tok/s`** | `2.36 GB` |
+| `llama3.2:1b` (streaming 4/16) | **`971 ms`** | `6.3 tok/s` | `0.7 tok/s` | **`1.04 GB`** |
+| `qwen2.5:3b` (`quant-embd` 36/36) | **`783 ms`** | `10.3 tok/s` | **`8.5 tok/s`** | `3.74 GB` |
+| `qwen2.5:3b` (streaming 6/36) | **`793 ms`** | `8.9 tok/s` | `0.6 tok/s` | **`1.24 GB`** |
+
+- Multi-turn KV-cache continuation on `qwen2.5:0.5b` dropped Turn 2 prefill **6×** (`1,819.7 ms` → **`307.2 ms`**, reusing **93 / 111** prompt tokens).
+
+> See [docs/benchmarks.md](benchmarks.md) for the full head-to-head comparison against Ollama `0.40.21`.
 
 > On tiny models (~13 MB layers) sitting in hot OS page cache, per-layer thread-scope spawning adds minor decode overhead. On large 7B–70B models (150–500 MB layers read from NVMe), overlapping I/O with compute hides SSD latency.
 

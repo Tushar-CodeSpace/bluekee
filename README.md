@@ -62,8 +62,8 @@ Measured on an **AMD Ryzen 5 5500U** (6 physical cores / 12 threads, CPU-only, 1
 | Cold load time | `4,630 ms` | **`783 ms`** *(5.9× faster)* | **`793 ms`** *(5.8× faster)* |
 | Turn 1 prefill | **`51.9 tok/s`** | `10.3 tok/s` | `8.9 tok/s` |
 | Turn 1 decode | **`12.1 tok/s`** | **`8.5 tok/s`** | `0.6 tok/s` |
-| Turn 2 warm KV prefill | **`409.4 ms`** | `419.8 ms` *(~tied)* | — |
-| Loaded / Peak RSS | `2.02 GB` | `3.74 GB` *(`MALLOC_ARENA_MAX=2`)* | **`1.24 GB`** *(38% lower)* |
+| Turn 2 warm KV prefill | **`409.4 ms`** | **`412.4 ms`** *(~tied)* | — |
+| Loaded / Peak RSS | `2.02 GB` | `3.74 GB` *(`run`, `MALLOC_ARENA_MAX=2`)* | **`1.24 GB`** *(38% lower)* |
 
 *\*`quant-embd` keeps `token_embd.weight` quantized and shares tied `Arc<QTensor>` weights (default for `qwen2`/`llama`). On `qwen2.5:0.5b`: **`35.7 tok/s`** decode, **`575 ms`** load, **`566.8 MB` Peak RSS**. On `llama3.2:1b`: **`17.5 tok/s`** decode (or **`1.04 GB` RSS** streaming 4/16).*
 
