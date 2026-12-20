@@ -105,10 +105,7 @@ pub enum Command {
     },
 
     /// Copy/alias an existing model to a new name (zero weight duplication)
-    Cp {
-        source: String,
-        destination: String,
-    },
+    Cp { source: String, destination: String },
 
     /// Pull a model from the Ollama registry (registry.ollama.ai)
     Pull {
@@ -117,15 +114,10 @@ pub enum Command {
     },
 
     /// Push a model to a remote registry (requires auth; currently unimplemented)
-    Push {
-        model: String,
-    },
+    Push { model: String },
 
     /// Generate an embedding vector for text using a model's quantized token embeddings
-    Embed {
-        model: String,
-        text: Vec<String>,
-    },
+    Embed { model: String, text: Vec<String> },
 
     /// List installed models (including reused local Ollama models)
     #[command(visible_alias = "ls")]
@@ -153,17 +145,13 @@ pub enum Command {
 
     /// Remove a model from bluekee's local store
     #[command(visible_alias = "delete")]
-    Rm {
-        model: String,
-    },
+    Rm { model: String },
 
     /// List models currently loaded in the running server
     Ps,
 
     /// Unload a running model from the server
-    Stop {
-        model: String,
-    },
+    Stop { model: String },
 
     /// Import/register a local GGUF file into bluekee's model store
     Import {

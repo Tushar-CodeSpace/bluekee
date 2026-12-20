@@ -58,7 +58,9 @@ pub async fn run_repl(
                 println!("  /bye, /exit, /quit             Exit chat");
                 println!("  /clear                         Reset conversation history");
                 println!("  /system <text>                 Set system prompt");
-                println!("  /set parameter <k> <v>         Set temperature, num_predict, or num_ctx");
+                println!(
+                    "  /set parameter <k> <v>         Set temperature, num_predict, or num_ctx"
+                );
                 println!("  /show info|system|parameters|template|license");
                 println!("  /help                          Show this help");
                 continue;
@@ -102,12 +104,12 @@ pub async fn run_repl(
                                 info.context_length
                             );
                         }
-                        "system" => println!("{}", system.clone().or(info.system).unwrap_or_default()),
+                        "system" => {
+                            println!("{}", system.clone().or(info.system).unwrap_or_default())
+                        }
                         "parameters" => println!(
                             "{}",
-                            info.parameters
-                                .map(|p| p.to_string())
-                                .unwrap_or_default()
+                            info.parameters.map(|p| p.to_string()).unwrap_or_default()
                         ),
                         "template" => println!("{}", info.template.unwrap_or_default()),
                         "license" => println!("{}", info.license.unwrap_or_default()),
@@ -147,9 +149,7 @@ pub async fn run_repl(
                 .chat_stream(model, history.clone(), params, Some(None))
                 .await?;
             let (text, stats) = drain_stream_to_stdout(&mut rx).await?;
-            if verbose
-                && let Some(st) = stats
-            {
+            if verbose && let Some(st) = stats {
                 print_stats(&st);
             }
             text

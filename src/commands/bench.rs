@@ -37,7 +37,9 @@ pub async fn run_bench(
     // Turn 1: cold prefill
     let mut history = vec![ChatMessage {
         role: "user".into(),
-        content: "Write a short, clear paragraph explaining how CPU caches speed up local LLM inference.".into(),
+        content:
+            "Write a short, clear paragraph explaining how CPU caches speed up local LLM inference."
+                .into(),
     }];
     let (_, mut rx1) = engine
         .chat_stream(model, history.clone(), params.clone(), Some(None))
@@ -56,7 +58,10 @@ pub async fn run_bench(
         "  prefill:       {} tokens in {p1_ms:.1} ms ({p1_tps:.1} tok/s)",
         st1.prompt_eval_count
     );
-    println!("  generate:      {} tokens ({g1_tps:.1} tok/s)", st1.eval_count);
+    println!(
+        "  generate:      {} tokens ({g1_tps:.1} tok/s)",
+        st1.eval_count
+    );
 
     // Turn 2: warm KV-cache prefix reuse
     history.push(ChatMessage {
@@ -82,7 +87,10 @@ pub async fn run_bench(
         st2.kv_reused_tokens, st2.prompt_eval_count
     );
     println!("  prefill time:  {p2_ms:.1} ms");
-    println!("  generate:      {} tokens ({g2_tps:.1} tok/s)", st2.eval_count);
+    println!(
+        "  generate:      {} tokens ({g2_tps:.1} tok/s)",
+        st2.eval_count
+    );
 
     Ok(())
 }

@@ -92,7 +92,10 @@ impl super::GgufTokenizer {
         match self.chat_style {
             ChatTemplateStyle::ChatMl => {
                 for m in new_messages {
-                    out.push_str(&format!("<|im_start|>{}\n{}<|im_end|>\n", m.role, m.content));
+                    out.push_str(&format!(
+                        "<|im_start|>{}\n{}<|im_end|>\n",
+                        m.role, m.content
+                    ));
                 }
                 out.push_str("<|im_start|>assistant\n");
             }
@@ -107,8 +110,15 @@ impl super::GgufTokenizer {
             }
             ChatTemplateStyle::Gemma => {
                 for m in new_messages {
-                    let role = if m.role == "assistant" { "model" } else { "user" };
-                    out.push_str(&format!("<start_of_turn>{role}\n{}<end_of_turn>\n", m.content));
+                    let role = if m.role == "assistant" {
+                        "model"
+                    } else {
+                        "user"
+                    };
+                    out.push_str(&format!(
+                        "<start_of_turn>{role}\n{}<end_of_turn>\n",
+                        m.content
+                    ));
                 }
                 out.push_str("<start_of_turn>model\n");
             }
@@ -149,7 +159,6 @@ impl super::GgufTokenizer {
         out
     }
 
-
     pub fn format_chat(&self, messages: &[ChatMessage], system_override: Option<&str>) -> String {
         let mut msgs: Vec<ChatMessage> = Vec::with_capacity(messages.len() + 1);
         let has_system = messages.iter().any(|m| m.role == "system");
@@ -168,7 +177,10 @@ impl super::GgufTokenizer {
             ChatTemplateStyle::ChatMl => {
                 let mut out = String::new();
                 for m in &msgs {
-                    out.push_str(&format!("<|im_start|>{}\n{}<|im_end|>\n", m.role, m.content));
+                    out.push_str(&format!(
+                        "<|im_start|>{}\n{}<|im_end|>\n",
+                        m.role, m.content
+                    ));
                 }
                 out.push_str("<|im_start|>assistant\n");
                 out
@@ -199,7 +211,10 @@ impl super::GgufTokenizer {
                             pending_sys.push_str(&m.content);
                         }
                         "assistant" => {
-                            out.push_str(&format!("<start_of_turn>model\n{}<end_of_turn>\n", m.content));
+                            out.push_str(&format!(
+                                "<start_of_turn>model\n{}<end_of_turn>\n",
+                                m.content
+                            ));
                         }
                         _ => {
                             out.push_str("<start_of_turn>user\n");

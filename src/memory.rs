@@ -49,7 +49,9 @@ impl SystemMemory {
     }
 
     pub fn budget_bytes(&self) -> u64 {
-        self.available_bytes.saturating_sub(OS_RESERVE_BYTES).max(512 * MIB)
+        self.available_bytes
+            .saturating_sub(OS_RESERVE_BYTES)
+            .max(512 * MIB)
     }
 }
 
@@ -156,7 +158,8 @@ pub fn plan_model_load(
     let scratch = 256 * MIB;
 
     if force_streaming && profile.supports_streaming() {
-        let cache_layers = compute_cache_layers(profile, budget, target_ctx, streaming_layers_override);
+        let cache_layers =
+            compute_cache_layers(profile, budget, target_ctx, streaming_layers_override);
         let ctx = fit_ctx(
             profile,
             budget.saturating_sub(pinned_streaming_bytes(profile, cache_layers) + scratch),
@@ -168,7 +171,7 @@ pub fn plan_model_load(
         return LoadPlan {
             mode: ExecutionMode::Streaming { cache_layers },
             ctx,
-            prefill_chunk: requested_chunk.min(64).max(16),
+            prefill_chunk: requested_chunk.clamp(16, 64),
             reason: format!(
                 "streaming forced ({cache_layers}/{} layers cached in RAM)",
                 profile.block_count
@@ -194,7 +197,7 @@ pub fn plan_model_load(
         let kv_budget = budget.saturating_sub(profile.file_bytes + scratch);
         let tuned_ctx = fit_ctx(profile, kv_budget, target_ctx);
         let chunk = if tuned_ctx <= 1024 {
-            requested_chunk.min(64).max(16)
+            requested_chunk.clamp(16, 64)
         } else {
             requested_chunk
         };
@@ -210,7 +213,8 @@ pub fn plan_model_load(
     // 3. Model weights exceed available RAM -> automatically switch to layer-by-layer streaming!
     if profile.supports_streaming() {
         let tuned_ctx = target_ctx.min(2048);
-        let cache_layers = compute_cache_layers(profile, budget, tuned_ctx, streaming_layers_override);
+        let cache_layers =
+            compute_cache_layers(profile, budget, tuned_ctx, streaming_layers_override);
         let final_ctx = fit_ctx(
             profile,
             budget.saturating_sub(pinned_streaming_bytes(profile, cache_layers) + scratch),
@@ -222,7 +226,7 @@ pub fn plan_model_load(
         return LoadPlan {
             mode: ExecutionMode::Streaming { cache_layers },
             ctx: final_ctx,
-            prefill_chunk: requested_chunk.min(32).max(16),
+            prefill_chunk: requested_chunk.clamp(16, 32),
             reason: format!(
                 "exceeds RAM -> layer-by-layer streaming ({cache_layers}/{} layers cached)",
                 profile.block_count
@@ -236,14 +240,20 @@ pub fn plan_model_load(
         mode: ExecutionMode::FullRam,
         ctx: MIN_KV_CTX,
         prefill_chunk: 32,
-        reason: "exceeds RAM (arch lacks streaming backend; recommend smaller quant or remote offload)".into(),
+        reason:
+            "exceeds RAM (arch lacks streaming backend; recommend smaller quant or remote offload)"
+                .into(),
         estimated_ram_bytes: profile.estimate_total_full_ram(MIN_KV_CTX),
     }
 }
 
 fn pinned_streaming_bytes(profile: &ModelMemoryProfile, cache_layers: usize) -> u64 {
     let pinned_emb_head = (profile.file_bytes as f64 * 0.15) as u64;
-    pinned_emb_head.saturating_add(profile.approx_layer_bytes.saturating_mul(cache_layers as u64))
+    pinned_emb_head.saturating_add(
+        profile
+            .approx_layer_bytes
+            .saturating_mul(cache_layers as u64),
+    )
 }
 
 fn compute_cache_layers(
@@ -311,7 +321,7 @@ mod tests {
         let plan = plan_model_load(&p, mem, 4096, 128, false, None);
         match plan.mode {
             ExecutionMode::Streaming { cache_layers } => {
-                assert!(cache_layers >= 1 && cache_layers < 48);
+                assert!((1..48).contains(&cache_layers));
             }
             _ => panic!("expected Streaming mode for 8.5GB model in 5GB available RAM"),
         }
@@ -327,6 +337,9 @@ mod tests {
         };
         let p = fake_profile(0.4, 24, 12 * 1024);
         let plan = plan_model_load(&p, mem, 2048, 128, true, Some(2));
-        assert!(matches!(plan.mode, ExecutionMode::Streaming { cache_layers: 2 }));
+        assert!(matches!(
+            plan.mode,
+            ExecutionMode::Streaming { cache_layers: 2 }
+        ));
     }
 }

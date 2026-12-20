@@ -13,12 +13,12 @@ use crate::config::Config;
 use crate::error::{BluekeeError, Result};
 
 pub use manifest::{
-    LocalModelRecord, MEDIA_TYPE_LICENSE, MEDIA_TYPE_MODEL, MEDIA_TYPE_PARAMS,
-    MEDIA_TYPE_SYSTEM, MEDIA_TYPE_TEMPLATE, Manifest, ModelSource, PullProgress,
-    ResolvedModel, digest_to_filename, inspect_gguf_header, short_digest,
+    LocalModelRecord, MEDIA_TYPE_LICENSE, MEDIA_TYPE_MODEL, MEDIA_TYPE_PARAMS, MEDIA_TYPE_SYSTEM,
+    MEDIA_TYPE_TEMPLATE, Manifest, ModelSource, PullProgress, ResolvedModel, digest_to_filename,
+    inspect_gguf_header, short_digest,
 };
-pub use model_ref::ModelRef;
 use manifest::{collect_files_recursive, guess_quant_from_name};
+pub use model_ref::ModelRef;
 
 #[derive(Debug, Clone)]
 pub struct ModelStore {
@@ -169,7 +169,10 @@ impl ModelStore {
                 let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
                     continue;
                 };
-                if fname.starts_with("sha256-") && !fname.ends_with(".part") && !referenced.contains(fname) {
+                if fname.starts_with("sha256-")
+                    && !fname.ends_with(".part")
+                    && !referenced.contains(fname)
+                {
                     let _ = std::fs::remove_file(&path);
                 }
             }
@@ -254,7 +257,10 @@ impl ModelStore {
         }
 
         let read_layer_text = |media_type: &str| -> Option<String> {
-            let layer = manifest.layers.iter().find(|l| l.media_type == media_type)?;
+            let layer = manifest
+                .layers
+                .iter()
+                .find(|l| l.media_type == media_type)?;
             let p = blobs_dir.join(digest_to_filename(&layer.digest));
             std::fs::read_to_string(p).ok()
         };
@@ -267,9 +273,9 @@ impl ModelStore {
 
         let total_size: u64 = manifest.layers.iter().map(|l| l.size).sum();
         let meta = inspect_gguf_header(&gguf_path).unwrap_or_default();
-        let quantization = meta
-            .quantization
-            .unwrap_or_else(|| guess_quant_from_name(&mref.tag).unwrap_or_else(|| "unknown".into()));
+        let quantization = meta.quantization.unwrap_or_else(|| {
+            guess_quant_from_name(&mref.tag).unwrap_or_else(|| "unknown".into())
+        });
 
         Ok(ResolvedModel {
             name: mref.display_name(),
@@ -308,9 +314,9 @@ impl ModelStore {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("");
-        let quantization = meta
-            .quantization
-            .unwrap_or_else(|| guess_quant_from_name(file_name).unwrap_or_else(|| "unknown".into()));
+        let quantization = meta.quantization.unwrap_or_else(|| {
+            guess_quant_from_name(file_name).unwrap_or_else(|| "unknown".into())
+        });
 
         Ok(ResolvedModel {
             name: rec.name,
@@ -345,9 +351,9 @@ impl ModelStore {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("local.gguf");
-        let quantization = gguf_meta
-            .quantization
-            .unwrap_or_else(|| guess_quant_from_name(file_name).unwrap_or_else(|| "unknown".into()));
+        let quantization = gguf_meta.quantization.unwrap_or_else(|| {
+            guess_quant_from_name(file_name).unwrap_or_else(|| "unknown".into())
+        });
 
         // Fast synthetic digest for direct path (avoid hashing gigabytes on startup).
         let mut hasher = Sha256::new();
@@ -409,11 +415,7 @@ mod tests {
                 size: blob_bytes.len() as u64,
             }],
         };
-        std::fs::write(
-            m_dir.join("q4_0"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
+        std::fs::write(m_dir.join("q4_0"), serde_json::to_vec(&manifest).unwrap()).unwrap();
 
         let cfg = Config {
             models_dir: bk_dir,

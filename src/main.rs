@@ -65,7 +65,9 @@ async fn dispatch(command: Command, config: Config) -> Result<()> {
             template,
             parameters,
             license,
-        } => commands::models::show(&store, &model, modelfile, system, template, parameters, license)?,
+        } => commands::models::show(
+            &store, &model, modelfile, system, template, parameters, license,
+        )?,
         Command::Create { name, file } => commands::models::create(&store, &name, &file)?,
         Command::Cp {
             source,

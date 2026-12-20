@@ -5,9 +5,12 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
 use super::ModelStore;
-use super::manifest::{Manifest, ManifestLayer, PullProgress, ResolvedModel, digest_to_filename, hash_file_sha256, short_digest};
-use super::model_ref::ModelRef;
 use super::manifest::ModelSource;
+use super::manifest::{
+    Manifest, ManifestLayer, PullProgress, ResolvedModel, digest_to_filename, hash_file_sha256,
+    short_digest,
+};
+use super::model_ref::ModelRef;
 use crate::error::{BluekeeError, Result};
 
 impl ModelStore {
@@ -178,24 +181,24 @@ impl ModelStore {
             .map_err(|e| BluekeeError::Registry(format!("blob download failed: {e}")))?;
 
         let status = resp.status();
-        let (mut file, mut completed) = if resuming && status == reqwest::StatusCode::PARTIAL_CONTENT
-        {
-            let f = tokio::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&part_path)
-                .await?;
-            (f, existing_len)
-        } else if status.is_success() {
-            let f = tokio::fs::File::create(&part_path).await?;
-            (f, 0u64)
-        } else {
-            let body = resp.text().await.unwrap_or_default();
-            return Err(BluekeeError::Registry(format!(
-                "blob download failed ({status}) for {}: {body}",
-                layer.digest
-            )));
-        };
+        let (mut file, mut completed) =
+            if resuming && status == reqwest::StatusCode::PARTIAL_CONTENT {
+                let f = tokio::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&part_path)
+                    .await?;
+                (f, existing_len)
+            } else if status.is_success() {
+                let f = tokio::fs::File::create(&part_path).await?;
+                (f, 0u64)
+            } else {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(BluekeeError::Registry(format!(
+                    "blob download failed ({status}) for {}: {body}",
+                    layer.digest
+                )));
+            };
 
         let total = layer.size;
         let label = format!("pulling {}", short_digest(&layer.digest));
@@ -203,8 +206,8 @@ impl ModelStore {
         let mut stream = resp.bytes_stream();
 
         while let Some(chunk_res) = stream.next().await {
-            let chunk = chunk_res
-                .map_err(|e| BluekeeError::Registry(format!("blob stream error: {e}")))?;
+            let chunk =
+                chunk_res.map_err(|e| BluekeeError::Registry(format!("blob stream error: {e}")))?;
             file.write_all(&chunk).await?;
             completed += chunk.len() as u64;
 
@@ -260,4 +263,3 @@ async fn emit(tx: &Option<mpsc::Sender<PullProgress>>, msg: PullProgress) {
         let _ = tx.send(msg).await;
     }
 }
-

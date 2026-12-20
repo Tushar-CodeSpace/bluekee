@@ -41,7 +41,10 @@ pub fn build_router(engine: EngineManager) -> Router {
         .route("/api/embeddings", post(ollama::embeddings_legacy))
         .route("/api/tokenize", post(ollama::tokenize))
         .route("/api/detokenize", post(ollama::detokenize))
-        .route("/api/blobs/{digest}", head(ollama::blob_exists).post(ollama::blob_upload))
+        .route(
+            "/api/blobs/{digest}",
+            head(ollama::blob_exists).post(ollama::blob_upload),
+        )
         .route("/api/stop", post(ollama::stop))
         // OpenAI-compatible endpoints
         .route("/v1/models", get(openai::list_models))
@@ -57,9 +60,9 @@ pub async fn serve(engine: EngineManager, bind_addr: &str) -> Result<()> {
     engine.spawn_reaper();
     let app = build_router(engine);
 
-    let addr: SocketAddr = bind_addr
-        .parse()
-        .map_err(|e| crate::error::BluekeeError::BadRequest(format!("invalid bind address '{bind_addr}': {e}")))?;
+    let addr: SocketAddr = bind_addr.parse().map_err(|e| {
+        crate::error::BluekeeError::BadRequest(format!("invalid bind address '{bind_addr}': {e}"))
+    })?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(addr = %addr, "bluekee server listening");
     println!("bluekee is running at http://{addr}");
@@ -154,7 +157,14 @@ mod tests {
         let client = reqwest::Client::new();
         let base = format!("http://{addr}");
 
-        let root_text = client.get(format!("{base}/")).send().await.unwrap().text().await.unwrap();
+        let root_text = client
+            .get(format!("{base}/"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
         assert_eq!(root_text, "Bluekee is running");
 
         let ver: serde_json::Value = client

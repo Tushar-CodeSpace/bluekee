@@ -59,7 +59,6 @@ pub(crate) fn longest_stop_prefix_suffix(text: &str, stops: &[String]) -> usize 
     best
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::longest_stop_prefix_suffix;
@@ -67,7 +66,10 @@ mod tests {
     #[test]
     fn stop_prefix_suffix_only_holds_matching_tails() {
         let stops = vec!["<|im_end|>".to_string(), "<|im_start|>".to_string()];
-        assert_eq!(longest_stop_prefix_suffix("Hello! How can I assist you today?", &stops), 0);
+        assert_eq!(
+            longest_stop_prefix_suffix("Hello! How can I assist you today?", &stops),
+            0
+        );
         assert_eq!(longest_stop_prefix_suffix("Hello <", &stops), 1);
         assert_eq!(longest_stop_prefix_suffix("Hello <|im_", &stops), 5);
         assert_eq!(longest_stop_prefix_suffix("a < b", &stops), 0);

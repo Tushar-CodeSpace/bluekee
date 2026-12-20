@@ -64,10 +64,7 @@ impl ApiClient {
         else {
             return false;
         };
-        root_resp
-            .text()
-            .await
-            .is_ok_and(|t| t.contains("Bluekee"))
+        root_resp.text().await.is_ok_and(|t| t.contains("Bluekee"))
     }
 
     pub async fn ps(&self) -> Result<Vec<PsModelEntry>> {

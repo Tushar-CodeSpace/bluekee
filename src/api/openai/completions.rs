@@ -122,7 +122,11 @@ pub async fn completions(
                             "finish_reason": serde_json::Value::Null,
                         }]
                     });
-                    if tx.send(Ok(Event::default().data(payload.to_string()))).await.is_err() {
+                    if tx
+                        .send(Ok(Event::default().data(payload.to_string())))
+                        .await
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -143,7 +147,9 @@ pub async fn completions(
                             "finish_reason": reason,
                         }]
                     });
-                    let _ = tx.send(Ok(Event::default().data(payload.to_string()))).await;
+                    let _ = tx
+                        .send(Ok(Event::default().data(payload.to_string())))
+                        .await;
                     let _ = tx.send(Ok(Event::default().data("[DONE]"))).await;
                     break;
                 }
@@ -151,7 +157,9 @@ pub async fn completions(
                     let err_json = serde_json::json!({
                         "error": { "message": e, "type": "server_error" }
                     });
-                    let _ = tx.send(Ok(Event::default().data(err_json.to_string()))).await;
+                    let _ = tx
+                        .send(Ok(Event::default().data(err_json.to_string())))
+                        .await;
                     let _ = tx.send(Ok(Event::default().data("[DONE]"))).await;
                     break;
                 }

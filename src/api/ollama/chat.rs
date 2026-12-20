@@ -92,10 +92,7 @@ pub struct ChatResponse {
     pub eval_duration: Option<u64>,
 }
 
-pub async fn chat(
-    State(state): State<AppState>,
-    Json(req): Json<ChatRequest>,
-) -> Result<Response> {
+pub async fn chat(State(state): State<AppState>, Json(req): Json<ChatRequest>) -> Result<Response> {
     let keep_alive =
         parse_keep_alive_json(req.keep_alive.as_ref()).map_err(BluekeeError::BadRequest)?;
 
@@ -291,4 +288,3 @@ pub async fn chat(
 
     Ok(ndjson_response(out_rx))
 }
-

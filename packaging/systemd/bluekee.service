@@ -1,0 +1,21 @@
+[Unit]
+Description=bluekee (Pure-Rust Local LLM Runtime) Server
+Documentation=https://github.com/Tushar-CodeSpace/bluekee
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+StateDirectory=bluekee
+Environment=BLUEKEE_MODELS=/var/lib/bluekee/models
+Environment=BLUEKEE_HOST=127.0.0.1:11434
+Environment=BLUEKEE_MAX_LOADED=1
+Environment=RUST_LOG=bluekee=info,warn
+ExecStart=/usr/bin/bluekee serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15s
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

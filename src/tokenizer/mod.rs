@@ -53,9 +53,8 @@ impl GgufTokenizer {
                 .or_else(|| v.to_u64().ok().map(|x| x as u32))
                 .or_else(|| v.to_i32().ok().map(|x| x as u32))
         };
-        let get_bool = |key: &str| -> Option<bool> {
-            ct.metadata.get(key).and_then(|v| v.to_bool().ok())
-        };
+        let get_bool =
+            |key: &str| -> Option<bool> { ct.metadata.get(key).and_then(|v| v.to_bool().ok()) };
 
         let model_name = get_str("tokenizer.ggml.model").unwrap_or_else(|| "llama".into());
         let model_kind = match model_name.as_str() {
@@ -85,10 +84,7 @@ impl GgufTokenizer {
         }
 
         let scores: Vec<f32> = match ct.metadata.get("tokenizer.ggml.scores") {
-            Some(Value::Array(arr)) => arr
-                .iter()
-                .map(|v| v.to_f32().unwrap_or(0.0))
-                .collect(),
+            Some(Value::Array(arr)) => arr.iter().map(|v| v.to_f32().unwrap_or(0.0)).collect(),
             _ => vec![0.0; tokens.len()],
         };
 
@@ -132,7 +128,7 @@ impl GgufTokenizer {
             }
         }
         // Sort longest first so greedy literal matching picks the most specific token.
-        special_tokens.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        special_tokens.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
         let bos_id = get_u32("tokenizer.ggml.bos_token_id");
         let eos_id = get_u32("tokenizer.ggml.eos_token_id");
@@ -163,8 +159,7 @@ impl GgufTokenizer {
 
         let chat_template_raw = get_str("tokenizer.chat_template");
         let arch = get_str("general.architecture").unwrap_or_default();
-        let chat_style =
-            detect_chat_style(chat_template_raw.as_deref(), &arch, &token_to_id);
+        let chat_style = detect_chat_style(chat_template_raw.as_deref(), &arch, &token_to_id);
 
         Ok(Self {
             model_kind,
@@ -187,7 +182,6 @@ impl GgufTokenizer {
         self.eos_ids.contains(&token_id)
     }
 
-
     pub fn decode_lossy(&self, ids: &[u32]) -> String {
         let mut bytes = Vec::new();
         for &id in ids {
@@ -198,7 +192,8 @@ impl GgufTokenizer {
 
     pub fn encode(&self, text: &str, prepend_bos: bool) -> Vec<u32> {
         let mut out = Vec::new();
-        if prepend_bos && self.add_bos
+        if prepend_bos
+            && self.add_bos
             && let Some(bos) = self.bos_id
         {
             out.push(bos);
@@ -419,7 +414,6 @@ impl GgufTokenizer {
         self.decode_lossy(ids)
     }
 }
-
 
 #[cfg(test)]
 mod tests {

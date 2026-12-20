@@ -85,8 +85,10 @@ pub fn parse_modelfile(input: &str) -> Result<ParsedModelfile> {
                 });
             }
             "ADAPTER" => {
-                out.warnings
-                    .push("ADAPTER (LoRA) directive is noted but not yet applied by Candle runtime".into());
+                out.warnings.push(
+                    "ADAPTER (LoRA) directive is noted but not yet applied by Candle runtime"
+                        .into(),
+                );
             }
             other => {
                 return Err(BluekeeError::BadRequest(format!(
@@ -149,7 +151,10 @@ fn parse_value(rest: &str, lines: &[&str], idx: &mut usize) -> Result<String> {
         return Ok(unescape_basic(inner));
     }
     // Single-line single-quoted string
-    if let Some(inner) = trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+    if let Some(inner) = trimmed
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+    {
         return Ok(inner.to_string());
     }
 

@@ -52,25 +52,66 @@ impl StreamLayer {
             BluekeeError::Inference(format!("streaming load blk.{layer_idx} failed: {e}"))
         };
         let p = format!("blk.{layer_idx}");
-        let attn_q = QMatMul::from_qtensor(ct.tensor(reader, &format!("{p}.attn_q.weight"), device).map_err(map_e)?).map_err(map_e)?;
-        let attn_k = QMatMul::from_qtensor(ct.tensor(reader, &format!("{p}.attn_k.weight"), device).map_err(map_e)?).map_err(map_e)?;
-        let attn_v = QMatMul::from_qtensor(ct.tensor(reader, &format!("{p}.attn_v.weight"), device).map_err(map_e)?).map_err(map_e)?;
-        let attn_o = QMatMul::from_qtensor(ct.tensor(reader, &format!("{p}.attn_output.weight"), device).map_err(map_e)?).map_err(map_e)?;
+        let attn_q = QMatMul::from_qtensor(
+            ct.tensor(reader, &format!("{p}.attn_q.weight"), device)
+                .map_err(map_e)?,
+        )
+        .map_err(map_e)?;
+        let attn_k = QMatMul::from_qtensor(
+            ct.tensor(reader, &format!("{p}.attn_k.weight"), device)
+                .map_err(map_e)?,
+        )
+        .map_err(map_e)?;
+        let attn_v = QMatMul::from_qtensor(
+            ct.tensor(reader, &format!("{p}.attn_v.weight"), device)
+                .map_err(map_e)?,
+        )
+        .map_err(map_e)?;
+        let attn_o = QMatMul::from_qtensor(
+            ct.tensor(reader, &format!("{p}.attn_output.weight"), device)
+                .map_err(map_e)?,
+        )
+        .map_err(map_e)?;
 
         let (attn_bq, attn_bk, attn_bv) = if expect_qkv_bias {
-            let bq = ct.tensor(reader, &format!("{p}.attn_q.bias"), device).ok().and_then(|t| t.dequantize(device).ok());
-            let bk = ct.tensor(reader, &format!("{p}.attn_k.bias"), device).ok().and_then(|t| t.dequantize(device).ok());
-            let bv = ct.tensor(reader, &format!("{p}.attn_v.bias"), device).ok().and_then(|t| t.dequantize(device).ok());
+            let bq = ct
+                .tensor(reader, &format!("{p}.attn_q.bias"), device)
+                .ok()
+                .and_then(|t| t.dequantize(device).ok());
+            let bk = ct
+                .tensor(reader, &format!("{p}.attn_k.bias"), device)
+                .ok()
+                .and_then(|t| t.dequantize(device).ok());
+            let bv = ct
+                .tensor(reader, &format!("{p}.attn_v.bias"), device)
+                .ok()
+                .and_then(|t| t.dequantize(device).ok());
             (bq, bk, bv)
         } else {
             (None, None, None)
         };
 
-        let attn_norm_w = ct.tensor(reader, &format!("{p}.attn_norm.weight"), device).map_err(map_e)?;
-        let ffn_norm_w = ct.tensor(reader, &format!("{p}.ffn_norm.weight"), device).map_err(map_e)?;
-        let ffn_gate = QMatMul::from_qtensor(ct.tensor(reader, &format!("{p}.ffn_gate.weight"), device).map_err(map_e)?).map_err(map_e)?;
-        let ffn_up = QMatMul::from_qtensor(ct.tensor(reader, &format!("{p}.ffn_up.weight"), device).map_err(map_e)?).map_err(map_e)?;
-        let ffn_down = QMatMul::from_qtensor(ct.tensor(reader, &format!("{p}.ffn_down.weight"), device).map_err(map_e)?).map_err(map_e)?;
+        let attn_norm_w = ct
+            .tensor(reader, &format!("{p}.attn_norm.weight"), device)
+            .map_err(map_e)?;
+        let ffn_norm_w = ct
+            .tensor(reader, &format!("{p}.ffn_norm.weight"), device)
+            .map_err(map_e)?;
+        let ffn_gate = QMatMul::from_qtensor(
+            ct.tensor(reader, &format!("{p}.ffn_gate.weight"), device)
+                .map_err(map_e)?,
+        )
+        .map_err(map_e)?;
+        let ffn_up = QMatMul::from_qtensor(
+            ct.tensor(reader, &format!("{p}.ffn_up.weight"), device)
+                .map_err(map_e)?,
+        )
+        .map_err(map_e)?;
+        let ffn_down = QMatMul::from_qtensor(
+            ct.tensor(reader, &format!("{p}.ffn_down.weight"), device)
+                .map_err(map_e)?,
+        )
+        .map_err(map_e)?;
 
         Ok(Self {
             attn_q,
@@ -185,7 +226,8 @@ impl StreamingModel {
         };
 
         let ctx = context_length.max(128);
-        let (cos, sin) = precompute_freqs_cis(head_dim, rope_freq_base, ctx, device).map_err(map_e)?;
+        let (cos, sin) =
+            precompute_freqs_cis(head_dim, rope_freq_base, ctx, device).map_err(map_e)?;
         let neg_inf = Tensor::new(f32::NEG_INFINITY, device).map_err(map_e)?;
 
         let prefetch_file = File::open(&path)?;
@@ -344,9 +386,9 @@ impl StreamingModel {
                         kv_slot,
                         mask_ref,
                     );
-                    let pf = handle
-                        .join()
-                        .unwrap_or_else(|_| Err(BluekeeError::Inference("prefetch thread panicked".into())));
+                    let pf = handle.join().unwrap_or_else(|_| {
+                        Err(BluekeeError::Inference("prefetch thread panicked".into()))
+                    });
                     (comp, pf)
                 });
                 h = compute_res?;
@@ -475,7 +517,9 @@ fn forward_single_layer(
     let xn2 = layer.ffn_norm.forward(&h_attn)?;
     let gate = layer.ffn_gate.forward(&xn2)?;
     let up = layer.ffn_up.forward(&xn2)?;
-    let mlp_out = layer.ffn_down.forward(&(candle_nn::ops::silu(&gate)? * up)?)?;
+    let mlp_out = layer
+        .ffn_down
+        .forward(&(candle_nn::ops::silu(&gate)? * up)?)?;
     mlp_out + h_attn
 }
 

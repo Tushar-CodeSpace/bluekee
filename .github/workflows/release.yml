@@ -1,0 +1,159 @@
+name: Release & APT Repository
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build portable release binary
+        env:
+          CARGO_ENCODED_RUSTFLAGS: ""
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Build .deb and tarball
+        run: |
+          mkdir -p dist
+          chmod +x scripts/build-deb.sh
+          ./scripts/build-deb.sh "${GITHUB_REF_NAME}" "${{ matrix.arch }}" "target/${{ matrix.target }}/release/bluekee" dist
+          tar -C "target/${{ matrix.target }}/release" -czf "dist/bluekee_${GITHUB_REF_NAME#v}_linux_${{ matrix.arch }}.tar.gz" bluekee
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.arch }}
+          path: dist/*
+
+  publish:
+    name: Publish GitHub Release & APT Repo
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install APT repo tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils gnupg
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd release-artifacts
+          sha256sum * > SHA256SUMS.txt
+
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release-artifacts/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" release-artifacts/* \
+              --title "bluekee ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
+
+      - name: Check APT GPG signing secret
+        id: gpg
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APT_GPG_PRIVATE_KEY" ]; then
+            echo "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "APT_GPG_PRIVATE_KEY not set; skipping signed APT metadata (Pages site will still update)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & Push Pages / Signed APT Repository (gh-pages)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GPG_ENABLED: ${{ steps.gpg.outputs.enabled }}
+        run: |
+          APT_DIR="$(mktemp -d)"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git clone --branch gh-pages --single-branch "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$APT_DIR"
+          else
+            git init "$APT_DIR"
+            git -C "$APT_DIR" checkout -b gh-pages
+            git -C "$APT_DIR" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
+
+          git -C "$APT_DIR" config user.name "github-actions[bot]"
+          git -C "$APT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "$GPG_ENABLED" = "true" ]; then
+            mkdir -p "$APT_DIR/pool/main/b/bluekee"
+            cp release-artifacts/*.deb "$APT_DIR/pool/main/b/bluekee/"
+
+            for arch in amd64 arm64; do
+              BIN_DIR="$APT_DIR/dists/stable/main/binary-${arch}"
+              mkdir -p "$BIN_DIR"
+              (cd "$APT_DIR" && dpkg-scanpackages --multiversion --arch "$arch" pool/ > "dists/stable/main/binary-${arch}/Packages")
+              gzip -k -f "$BIN_DIR/Packages"
+            done
+
+            cat > "$APT_DIR/apt-ftparchive.conf" <<'CONF'
+            APT::FTPArchive::Release {
+              Origin "bluekee";
+              Label "bluekee";
+              Suite "stable";
+              Codename "stable";
+              Architectures "amd64 arm64";
+              Components "main";
+              Description "APT repository for bluekee (Pure-Rust Local LLM Runtime)";
+            };
+            CONF
+
+            (cd "$APT_DIR" && apt-ftparchive -c apt-ftparchive.conf release dists/stable > dists/stable/Release)
+            rm -f "$APT_DIR/apt-ftparchive.conf"
+
+            rm -f "$APT_DIR/dists/stable/Release.gpg" "$APT_DIR/dists/stable/InRelease"
+            gpg --batch --yes --armor --detach-sign -o "$APT_DIR/dists/stable/Release.gpg" "$APT_DIR/dists/stable/Release"
+            gpg --batch --yes --clearsign -o "$APT_DIR/dists/stable/InRelease" "$APT_DIR/dists/stable/Release"
+            gpg --batch --yes --armor --export > "$APT_DIR/KEY.gpg"
+            gpg --batch --yes --export > "$APT_DIR/bluekee-archive-keyring.gpg"
+          fi
+
+          mkdir -p "$APT_DIR/images"
+          cp docs/images/*.png "$APT_DIR/images/"
+          cp packaging/pages/install-apt.sh "$APT_DIR/install-apt.sh"
+          chmod +x "$APT_DIR/install-apt.sh"
+          cp packaging/pages/index.html "$APT_DIR/index.html"
+
+          touch "$APT_DIR/.nojekyll"
+          git -C "$APT_DIR" add -A
+          git -C "$APT_DIR" commit -m "Publish release assets for ${GITHUB_REF_NAME}" || true
+          git -C "$APT_DIR" push -u origin gh-pages

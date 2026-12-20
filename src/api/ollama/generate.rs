@@ -123,7 +123,10 @@ pub async fn generate(
     let mut prompt = if let Some(suf) = req.suffix.as_deref()
         && !suf.is_empty()
     {
-        format!("<|fim_prefix|>{}<|fim_suffix|>{suf}<|fim_middle|>", req.prompt)
+        format!(
+            "<|fim_prefix|>{}<|fim_suffix|>{suf}<|fim_middle|>",
+            req.prompt
+        )
     } else {
         req.prompt.clone()
     };

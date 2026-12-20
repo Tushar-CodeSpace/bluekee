@@ -33,9 +33,9 @@ pub fn extract_thinking(text: &str) -> (Option<String>, String) {
 pub fn json_format_instruction(format: Option<&serde_json::Value>) -> Option<String> {
     let f = format?;
     match f {
-        serde_json::Value::String(s) if s.eq_ignore_ascii_case("json") => {
-            Some("Respond with valid JSON only. Do not include markdown fences or extra prose.".into())
-        }
+        serde_json::Value::String(s) if s.eq_ignore_ascii_case("json") => Some(
+            "Respond with valid JSON only. Do not include markdown fences or extra prose.".into(),
+        ),
         serde_json::Value::Object(obj) => {
             if let Some(ty) = obj.get("type").and_then(|t| t.as_str()) {
                 if ty == "json_object" {
@@ -94,7 +94,9 @@ pub fn extract_tool_calls(text: &str) -> (Vec<ParsedToolCall>, String) {
                 calls.push(call);
                 idx += 1;
             } else {
-                remaining.push_str(&rest[start..start + "<tool_call>".len() + end + "</tool_call>".len()]);
+                remaining.push_str(
+                    &rest[start..start + "<tool_call>".len() + end + "</tool_call>".len()],
+                );
             }
             rest = &after[end + "</tool_call>".len()..];
         } else {

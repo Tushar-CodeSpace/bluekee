@@ -94,7 +94,6 @@ pub struct PullProgress {
     pub completed: Option<u64>,
 }
 
-
 #[derive(Debug, Default)]
 pub struct GgufHeaderMeta {
     pub architecture: Option<String>,

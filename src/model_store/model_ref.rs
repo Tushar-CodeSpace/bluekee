@@ -131,5 +131,4 @@ mod tests {
         assert!(ModelRef::parse("../evil:latest").is_err());
         assert!(ModelRef::parse("").is_err());
     }
-
 }

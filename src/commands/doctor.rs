@@ -30,9 +30,7 @@ pub fn execute(store: &ModelStore, config: &Config) -> Result<()> {
     }
 
     let approx_max_q4_b = (mem.budget_bytes() as f64 / (0.62 * 1024.0 * 1024.0 * 1024.0)).max(0.1);
-    println!(
-        "  max comfortable Q4_K_M model (full RAM): ~{approx_max_q4_b:.1}B params"
-    );
+    println!("  max comfortable Q4_K_M model (full RAM): ~{approx_max_q4_b:.1}B params");
     println!(
         "  larger models:   auto-switch to layer-by-layer streaming (llama/qwen2) or MoE (qwen3moe)"
     );
@@ -44,8 +42,8 @@ pub fn execute(store: &ModelStore, config: &Config) -> Result<()> {
     }
 
     println!(
-        "\n{:<26} {:<9} {:<8} {:<9} {:<9} {}",
-        "MODEL", "SIZE", "ARCH", "AUTO CTX", "EST RAM", "MODE / PLAN"
+        "\n{:<26} {:<9} {:<8} {:<9} {:<9} MODE / PLAN",
+        "MODEL", "SIZE", "ARCH", "AUTO CTX", "EST RAM"
     );
     for m in models {
         let req_ctx = m.context_length.unwrap_or(2048).clamp(256, 8192) as usize;

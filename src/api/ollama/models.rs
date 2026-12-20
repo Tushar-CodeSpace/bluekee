@@ -115,10 +115,7 @@ pub async fn show(
         serde_json::Value::String(m.architecture.clone()),
     );
     if let Some(gn) = &m.general_name {
-        model_info.insert(
-            "general.name".into(),
-            serde_json::Value::String(gn.clone()),
-        );
+        model_info.insert("general.name".into(), serde_json::Value::String(gn.clone()));
     }
     if let Some(ctx) = m.context_length {
         model_info.insert(
@@ -278,10 +275,7 @@ pub async fn stop(
     })))
 }
 
-pub async fn blob_exists(
-    State(state): State<AppState>,
-    Path(digest): Path<String>,
-) -> StatusCode {
+pub async fn blob_exists(State(state): State<AppState>, Path(digest): Path<String>) -> StatusCode {
     if state.engine.store().has_blob(&digest) {
         StatusCode::OK
     } else {
@@ -294,13 +288,18 @@ pub async fn blob_upload(
     Path(digest): Path<String>,
     body: Bytes,
 ) -> Result<StatusCode> {
-    state.engine.store().store_blob_bytes(&digest, &body).await?;
+    state
+        .engine
+        .store()
+        .store_blob_bytes(&digest, &body)
+        .await?;
     Ok(StatusCode::CREATED)
 }
 
 pub async fn push() -> Result<Response> {
     Err(BluekeeError::Unsupported(
-        "remote registry push is not yet implemented (requires Ollama registry authentication)".into(),
+        "remote registry push is not yet implemented (requires Ollama registry authentication)"
+            .into(),
     ))
 }
 
@@ -312,10 +311,7 @@ pub struct PullRequest {
     pub stream: Option<bool>,
 }
 
-pub async fn pull(
-    State(state): State<AppState>,
-    Json(req): Json<PullRequest>,
-) -> Result<Response> {
+pub async fn pull(State(state): State<AppState>, Json(req): Json<PullRequest>) -> Result<Response> {
     let name = req
         .model
         .or(req.name)
@@ -360,4 +356,3 @@ pub async fn pull(
 
     Ok(ndjson_response(out_rx))
 }
-

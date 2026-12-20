@@ -6,15 +6,53 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   test:
-    name: Test & Build
-    runs-on: ubuntu-latest
+    name: Format, Clippy & Tests
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Run tests
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run test suite
         run: cargo test --locked
-      - name: Check release build
-        run: cargo check --release --locked
+
+  deb-package:
+    name: Debian Package Smoke Check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build portable release binary
+        env:
+          CARGO_ENCODED_RUSTFLAGS: ""
+        run: cargo build --release --locked
+
+      - name: Build and inspect .deb
+        run: |
+          chmod +x scripts/build-deb.sh
+          ./scripts/build-deb.sh 0.0.0-ci amd64 target/release/bluekee dist
+          dpkg-deb --info dist/bluekee_0.0.0-ci_amd64.deb
+          dpkg-deb --contents dist/bluekee_0.0.0-ci_amd64.deb

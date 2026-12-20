@@ -55,7 +55,6 @@ pub async fn get_model(
     }))
 }
 
-
 pub(crate) fn parse_stop(val: Option<serde_json::Value>) -> Vec<String> {
     match val {
         Some(serde_json::Value::String(s)) => vec![s],
@@ -66,4 +65,3 @@ pub(crate) fn parse_stop(val: Option<serde_json::Value>) -> Vec<String> {
         _ => Vec::new(),
     }
 }
-

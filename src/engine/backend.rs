@@ -15,7 +15,7 @@ pub(crate) enum ModelBackend {
     Qwen3Moe(quantized_qwen3_moe::GGUFQWenMoE),
     Phi3(quantized_phi3::ModelWeights),
     Gemma3(quantized_gemma3::ModelWeights),
-    Streaming(StreamingModel),
+    Streaming(Box<StreamingModel>),
 }
 
 impl ModelBackend {

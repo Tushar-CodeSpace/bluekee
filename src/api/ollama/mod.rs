@@ -21,7 +21,9 @@ use crate::model_store::ResolvedModel;
 pub use chat::chat;
 pub use embed::{detokenize, embed, embeddings_legacy, tokenize};
 pub use generate::generate;
-pub use models::{blob_exists, blob_upload, copy, create, delete_model, ps, pull, push, show, stop, tags};
+pub use models::{
+    blob_exists, blob_upload, copy, create, delete_model, ps, pull, push, show, stop, tags,
+};
 
 pub async fn root() -> &'static str {
     "Bluekee is running"
@@ -59,7 +61,6 @@ impl From<&ResolvedModel> for ModelDetails {
     }
 }
 
-
 #[derive(Debug, Deserialize, Default)]
 pub struct OllamaOptions {
     pub temperature: Option<f64>,
@@ -80,7 +81,9 @@ impl OllamaOptions {
         system: Option<String>,
         context_tokens: Option<Vec<u32>>,
     ) -> GenerationParams {
-        let num_predict = self.num_predict.map(|n| if n < 0 { 4096 } else { n as usize });
+        let num_predict = self
+            .num_predict
+            .map(|n| if n < 0 { 4096 } else { n as usize });
         GenerationParams {
             temperature: self.temperature,
             top_p: self.top_p,
@@ -97,7 +100,9 @@ impl OllamaOptions {
     }
 }
 
-pub(crate) fn ndjson_response(rx: mpsc::Receiver<std::result::Result<String, Infallible>>) -> Response {
+pub(crate) fn ndjson_response(
+    rx: mpsc::Receiver<std::result::Result<String, Infallible>>,
+) -> Response {
     let stream = ReceiverStream::new(rx).map(|r| r.map(Bytes::from));
     Response::builder()
         .status(StatusCode::OK)

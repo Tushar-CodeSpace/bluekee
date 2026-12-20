@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use tokio::sync::{Mutex, RwLock, mpsc};
 
-pub use loaded::LoadedModel;
 use crate::error::{BluekeeError, Result};
 use crate::model_store::{ModelStore, ResolvedModel};
 use crate::tokenizer::ChatMessage;
+pub use loaded::LoadedModel;
 
 pub const DEFAULT_MAX_TOKENS: usize = 512;
 
@@ -231,7 +231,9 @@ impl EngineManager {
                 }
                 Err(e) => {
                     let _ = tx_err
-                        .send(GenerationEvent::Error(format!("inference task panicked: {e}")))
+                        .send(GenerationEvent::Error(format!(
+                            "inference task panicked: {e}"
+                        )))
                         .await;
                 }
             }
@@ -278,7 +280,9 @@ impl EngineManager {
                 }
                 Err(e) => {
                     let _ = tx_err
-                        .send(GenerationEvent::Error(format!("inference task panicked: {e}")))
+                        .send(GenerationEvent::Error(format!(
+                            "inference task panicked: {e}"
+                        )))
                         .await;
                 }
             }
@@ -392,4 +396,3 @@ fn compute_expiry(keep_alive: Option<Duration>) -> (Option<Instant>, DateTime<Ut
         }
     }
 }
-

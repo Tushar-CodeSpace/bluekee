@@ -105,7 +105,7 @@ impl LoadedModel {
                             p.ctx,
                             &device,
                         )?;
-                        ModelBackend::Streaming(sm)
+                        ModelBackend::Streaming(Box::new(sm))
                     }
                     ExecutionMode::FullRam => {
                         ModelBackend::from_gguf(&arch, content, &mut reader, &device)?
@@ -259,7 +259,9 @@ impl LoadedModel {
         params: &GenerationParams,
         tx: &mpsc::Sender<GenerationEvent>,
     ) -> Result<()> {
-        let sys_owned = system.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let sys_owned = system
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
 
         // Check if this chat strictly continues the conversation already inside our KV cache.
         let continuation_suffix: Option<Vec<u32>> = if let Some(prev) = &self.chat_kv

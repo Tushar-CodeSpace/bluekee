@@ -311,12 +311,18 @@ mod tests {
         assert_eq!(parse_keep_alive("0").unwrap(), Some(Duration::ZERO));
         assert_eq!(parse_keep_alive("0s").unwrap(), Some(Duration::ZERO));
         assert_eq!(parse_keep_alive("-1").unwrap(), None);
-        assert_eq!(parse_keep_alive("5m").unwrap(), Some(Duration::from_secs(300)));
+        assert_eq!(
+            parse_keep_alive("5m").unwrap(),
+            Some(Duration::from_secs(300))
+        );
         assert_eq!(
             parse_keep_alive("1h30m").unwrap(),
             Some(Duration::from_secs(5400))
         );
-        assert_eq!(parse_keep_alive("45").unwrap(), Some(Duration::from_secs(45)));
+        assert_eq!(
+            parse_keep_alive("45").unwrap(),
+            Some(Duration::from_secs(45))
+        );
         assert!(parse_keep_alive("abc").is_err());
     }
 

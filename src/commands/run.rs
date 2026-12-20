@@ -31,130 +31,126 @@ pub async fn execute(
     local: bool,
     verbose: bool,
 ) -> Result<()> {
-            if !Path::new(&model).is_file() && store.resolve(&model).is_err() {
-                eprintln!("Model '{model}' not found locally; pulling from registry...");
-                pull_with_progress(&store, &model).await?;
+    if !Path::new(&model).is_file() && store.resolve(&model).is_err() {
+        eprintln!("Model '{model}' not found locally; pulling from registry...");
+        pull_with_progress(store, &model).await?;
+    }
+
+    let ka_opt = match keepalive {
+        Some(ref s) => Some(parse_keep_alive(s).map_err(BluekeeError::BadRequest)?),
+        None => Some(None),
+    };
+
+    let client = ApiClient::new(config.base_url());
+    let use_server = !local && client.is_server_up().await;
+
+    // Collect prompt from CLI args and/or piped stdin.
+    let mut joined_prompt = prompt.join(" ");
+    if !io::stdin().is_terminal() {
+        let mut piped = String::new();
+        io::stdin().read_to_string(&mut piped)?;
+        let piped = piped.trim();
+        if !piped.is_empty() {
+            if joined_prompt.is_empty() {
+                joined_prompt = piped.to_string();
+            } else {
+                joined_prompt = format!("{joined_prompt}\n\n{piped}");
             }
+        }
+    }
 
-            let ka_opt = match keepalive {
-                Some(ref s) => Some(parse_keep_alive(s).map_err(BluekeeError::BadRequest)?),
-                None => Some(None),
-            };
+    let format_val = format.map(serde_json::Value::String);
+    let effective_sys = match (system, json_format_instruction(format_val.as_ref())) {
+        (Some(s), Some(j)) => Some(format!("{s}\n\n{j}")),
+        (Some(s), None) => Some(s),
+        (None, Some(j)) => Some(j),
+        (None, None) => None,
+    };
 
-            let client = ApiClient::new(config.base_url());
-            let use_server = !local && client.is_server_up().await;
-
-            // Collect prompt from CLI args and/or piped stdin.
-            let mut joined_prompt = prompt.join(" ");
-            if !io::stdin().is_terminal() {
-                let mut piped = String::new();
-                io::stdin().read_to_string(&mut piped)?;
-                let piped = piped.trim();
-                if !piped.is_empty() {
-                    if joined_prompt.is_empty() {
-                        joined_prompt = piped.to_string();
-                    } else {
-                        joined_prompt = format!("{joined_prompt}\n\n{piped}");
-                    }
-                }
-            }
-
-            let format_val = format.map(serde_json::Value::String);
-            let effective_sys = match (system, json_format_instruction(format_val.as_ref())) {
-                (Some(s), Some(j)) => Some(format!("{s}\n\n{j}")),
-                (Some(s), None) => Some(s),
-                (None, Some(j)) => Some(j),
-                (None, None) => None,
-            };
-
-            if !joined_prompt.is_empty() {
-                if use_server {
-                    if raw {
-                        client
-                            .stream_generate(
-                                &model,
-                                &joined_prompt,
-                                effective_sys.as_deref(),
-                                temperature,
-                                max_tokens,
-                                ctx,
-                            )
-                            .await?;
-                    } else {
-                        let mut msgs = Vec::new();
-                        if let Some(sys) = &effective_sys {
-                            msgs.push(ChatMessage {
-                                role: "system".into(),
-                                content: sys.clone(),
-                            });
-                        }
-                        msgs.push(ChatMessage {
-                            role: "user".into(),
-                            content: joined_prompt,
-                        });
-                        client
-                            .stream_chat(&model, &msgs, temperature, max_tokens, ctx)
-                            .await?;
-                    }
-                } else {
-                    let params = GenerationParams {
+    if !joined_prompt.is_empty() {
+        if use_server {
+            if raw {
+                client
+                    .stream_generate(
+                        &model,
+                        &joined_prompt,
+                        effective_sys.as_deref(),
                         temperature,
-                        num_predict: max_tokens,
-                        num_ctx: ctx,
-                        system: effective_sys,
-                        ..Default::default()
-                    };
-                    let (text, stats) = if raw {
-                        let (_, mut rx) = engine
-                            .generate_stream(&model, joined_prompt, params, ka_opt)
-                            .await?;
-                        if think {
-                            drain_silent_opt(&mut rx).await?
-                        } else {
-                            drain_stream_to_stdout(&mut rx).await?
-                        }
-                    } else {
-                        let msgs = vec![ChatMessage {
-                            role: "user".into(),
-                            content: joined_prompt,
-                        }];
-                        let (_, mut rx) = engine
-                            .chat_stream(&model, msgs, params, ka_opt)
-                            .await?;
-                        if think {
-                            drain_silent_opt(&mut rx).await?
-                        } else {
-                            drain_stream_to_stdout(&mut rx).await?
-                        }
-                    };
-                    if think {
-                        let (th, ans) = extract_thinking(&text);
-                        if let Some(t) = th {
-                            eprintln!("[thinking]\n{t}\n[/thinking]");
-                        }
-                        println!("{ans}");
-                    }
-                    if verbose
-                        && let Some(st) = stats
-                    {
-                        print_stats(&st);
-                    }
+                        max_tokens,
+                        ctx,
+                    )
+                    .await?;
+            } else {
+                let mut msgs = Vec::new();
+                if let Some(sys) = &effective_sys {
+                    msgs.push(ChatMessage {
+                        role: "system".into(),
+                        content: sys.clone(),
+                    });
                 }
-                return Ok(());
+                msgs.push(ChatMessage {
+                    role: "user".into(),
+                    content: joined_prompt,
+                });
+                client
+                    .stream_chat(&model, &msgs, temperature, max_tokens, ctx)
+                    .await?;
             }
-
-            // Interactive chat REPL
-            run_repl(
-                &model,
-                effective_sys,
+        } else {
+            let params = GenerationParams {
                 temperature,
-                max_tokens,
-                ctx,
-                verbose,
-                if use_server { Some(client) } else { None },
-                engine.clone(),
-            )
-            .await?;
+                num_predict: max_tokens,
+                num_ctx: ctx,
+                system: effective_sys,
+                ..Default::default()
+            };
+            let (text, stats) = if raw {
+                let (_, mut rx) = engine
+                    .generate_stream(&model, joined_prompt, params, ka_opt)
+                    .await?;
+                if think {
+                    drain_silent_opt(&mut rx).await?
+                } else {
+                    drain_stream_to_stdout(&mut rx).await?
+                }
+            } else {
+                let msgs = vec![ChatMessage {
+                    role: "user".into(),
+                    content: joined_prompt,
+                }];
+                let (_, mut rx) = engine.chat_stream(&model, msgs, params, ka_opt).await?;
+                if think {
+                    drain_silent_opt(&mut rx).await?
+                } else {
+                    drain_stream_to_stdout(&mut rx).await?
+                }
+            };
+            if think {
+                let (th, ans) = extract_thinking(&text);
+                if let Some(t) = th {
+                    eprintln!("[thinking]\n{t}\n[/thinking]");
+                }
+                println!("{ans}");
+            }
+            if verbose && let Some(st) = stats {
+                print_stats(&st);
+            }
+        }
+        return Ok(());
+    }
+
+    // Interactive chat REPL
+    run_repl(
+        &model,
+        effective_sys,
+        temperature,
+        max_tokens,
+        ctx,
+        verbose,
+        if use_server { Some(client) } else { None },
+        engine.clone(),
+    )
+    .await?;
     Ok(())
 }
 

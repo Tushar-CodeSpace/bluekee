@@ -39,7 +39,6 @@ impl OpenAiMessage {
     }
 }
 
-
 #[derive(Debug, Deserialize)]
 pub struct StreamOptions {
     #[serde(default)]
@@ -237,13 +236,25 @@ pub async fn chat_completions(
                         },
                     })
                     .collect();
-                (Some(mapped), if rem.is_empty() { None } else { Some(rem) }, "tool_calls".to_string())
+                (
+                    Some(mapped),
+                    if rem.is_empty() { None } else { Some(rem) },
+                    "tool_calls".to_string(),
+                )
             } else {
-                let r = if st.done_reason == "stop" { "stop" } else { "length" };
+                let r = if st.done_reason == "stop" {
+                    "stop"
+                } else {
+                    "length"
+                };
                 (None, Some(rem), r.to_string())
             }
         } else {
-            let r = if st.done_reason == "stop" { "stop" } else { "length" };
+            let r = if st.done_reason == "stop" {
+                "stop"
+            } else {
+                "length"
+            };
             (None, Some(after_think), r.to_string())
         };
 
@@ -378,4 +389,3 @@ pub async fn chat_completions(
         .keep_alive(KeepAlive::default())
         .into_response())
 }
-
