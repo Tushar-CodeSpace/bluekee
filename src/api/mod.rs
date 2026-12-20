@@ -5,6 +5,10 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::Request;
+use axum::http::{HeaderValue, header};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{delete, get, head, post};
 use tower_http::cors::{Any, CorsLayer};
 
@@ -52,8 +56,30 @@ pub fn build_router(engine: EngineManager) -> Router {
         .route("/v1/chat/completions", post(openai::chat_completions))
         .route("/v1/completions", post(openai::completions))
         .route("/v1/embeddings", post(openai::embeddings))
+        .layer(middleware::from_fn(default_json_content_type))
         .layer(cors)
         .with_state(state)
+}
+
+/// Ollama allows `curl http://localhost:11434/api/generate -d '{...}'` without an explicit
+/// `Content-Type: application/json` header (curl defaults to `application/x-www-form-urlencoded`).
+async fn default_json_content_type(mut req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    if path.starts_with("/api/") || path.starts_with("/v1/") {
+        let should_override = match req.headers().get(header::CONTENT_TYPE) {
+            None => true,
+            Some(val) => val
+                .to_str()
+                .is_ok_and(|s| s.starts_with("application/x-www-form-urlencoded")),
+        };
+        if should_override && !path.starts_with("/api/blobs/") {
+            req.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
+        }
+    }
+    next.run(req).await
 }
 
 pub async fn serve(engine: EngineManager, bind_addr: &str) -> Result<()> {

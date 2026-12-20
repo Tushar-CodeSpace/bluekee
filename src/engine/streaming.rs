@@ -13,6 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use candle_core::quantized::{QMatMul, QTensor, gguf_file};
 use candle_core::{DType, Device, IndexOp, Tensor};
@@ -135,7 +136,7 @@ pub struct StreamingModel {
     reader: BufReader<File>,
     prefetch_reader: BufReader<File>,
     device: Device,
-    tok_embd: QTensor,
+    tok_embd: Arc<QTensor>,
     norm: RmsNorm,
     output: QMatMul,
     cos: Tensor,
@@ -207,9 +208,11 @@ impl StreamingModel {
         // Qwen2 uses NeoX (split-half) RoPE; Llama/Mistral/SmolLM use interleaved RoPE.
         let rope_is_neox = arch == "qwen2";
 
-        let tok_embd = content
-            .tensor(&mut reader, "token_embd.weight", device)
-            .map_err(map_e)?;
+        let tok_embd = Arc::new(
+            content
+                .tensor(&mut reader, "token_embd.weight", device)
+                .map_err(map_e)?,
+        );
         let norm_w = content
             .tensor(&mut reader, "output_norm.weight", device)
             .map_err(map_e)?;
@@ -217,11 +220,8 @@ impl StreamingModel {
         let output = match content.tensor(&mut reader, "output.weight", device) {
             Ok(w) => QMatMul::from_qtensor(w).map_err(map_e)?,
             Err(_) => {
-                // Tied word embeddings (common in Qwen2.5-0.5B, Llama-3.2-1B, SmolLM2).
-                let tied = content
-                    .tensor(&mut reader, "token_embd.weight", device)
-                    .map_err(map_e)?;
-                QMatMul::from_qtensor(tied).map_err(map_e)?
+                // Tied word embeddings: share the exact same Arc<QTensor> without duplicating RAM.
+                QMatMul::from_arc(Arc::clone(&tok_embd)).map_err(map_e)?
             }
         };
 
@@ -268,6 +268,10 @@ impl StreamingModel {
         self.block_count
     }
 
+    pub fn is_fully_cached(&self) -> bool {
+        self.max_cached_layers >= self.block_count
+    }
+
     pub fn clear_kv_cache(&mut self) {
         for slot in &mut self.kv_caches {
             *slot = None;
@@ -276,8 +280,10 @@ impl StreamingModel {
 
     fn insert_layer(&mut self, idx: usize, layer: StreamLayer) {
         if self.layer_cache.contains_key(&idx) {
-            self.lru_order.retain(|&x| x != idx);
-            self.lru_order.push_back(idx);
+            if !self.is_fully_cached() {
+                self.lru_order.retain(|&x| x != idx);
+                self.lru_order.push_back(idx);
+            }
             return;
         }
         while self.layer_cache.len() >= self.max_cached_layers {
@@ -294,8 +300,10 @@ impl StreamingModel {
 
     fn ensure_layer_loaded(&mut self, idx: usize) -> Result<()> {
         if self.layer_cache.contains_key(&idx) {
-            self.lru_order.retain(|&x| x != idx);
-            self.lru_order.push_back(idx);
+            if !self.is_fully_cached() {
+                self.lru_order.retain(|&x| x != idx);
+                self.lru_order.push_back(idx);
+            }
             return Ok(());
         }
 

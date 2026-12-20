@@ -46,7 +46,8 @@ pub fn execute(store: &ModelStore, config: &Config) -> Result<()> {
         "MODEL", "SIZE", "ARCH", "AUTO CTX", "EST RAM"
     );
     for m in models {
-        let req_ctx = m.context_length.unwrap_or(2048).clamp(256, 8192) as usize;
+        let model_max_ctx = m.context_length.unwrap_or(2048).clamp(256, 32768) as usize;
+        let req_ctx = mem.default_load_ctx().min(model_max_ctx);
         if let Some(profile) = ModelMemoryProfile::from_gguf(&m.gguf_path, m.size) {
             let plan = plan_model_load(
                 &profile,
@@ -58,6 +59,14 @@ pub fn execute(store: &ModelStore, config: &Config) -> Result<()> {
             );
             let mode = match plan.mode {
                 ExecutionMode::FullRam => format!("full-ram ({})", plan.reason),
+                ExecutionMode::Streaming { cache_layers }
+                    if cache_layers >= profile.block_count =>
+                {
+                    format!(
+                        "full-ram quant-embd ({cache_layers}/{} layers)",
+                        profile.block_count
+                    )
+                }
                 ExecutionMode::Streaming { cache_layers } => {
                     format!("streaming {cache_layers}/{} layers", profile.block_count)
                 }

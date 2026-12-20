@@ -12,7 +12,7 @@ use super::{OllamaOptions, ndjson_response};
 use crate::api::{AppState, parse_keep_alive_json};
 use crate::engine::GenerationEvent;
 use crate::error::{BluekeeError, Result};
-use crate::structured::{extract_thinking, json_format_instruction};
+use crate::structured::{extract_thinking, json_format_instruction, sanitize_json_output};
 
 #[derive(Debug, Deserialize)]
 pub struct GenerateRequest {
@@ -131,6 +131,8 @@ pub async fn generate(
         req.prompt.clone()
     };
 
+    let format_instr = json_format_instruction(req.format.as_ref());
+    let wants_json = format_instr.is_some();
     if !req.raw.unwrap_or(false) {
         let mut sys_parts = Vec::new();
         if let Some(sys) = &req.system
@@ -138,7 +140,7 @@ pub async fn generate(
         {
             sys_parts.push(sys.trim().to_string());
         }
-        if let Some(fmt_instr) = json_format_instruction(req.format.as_ref()) {
+        if let Some(fmt_instr) = format_instr {
             sys_parts.push(fmt_instr);
         }
         if !sys_parts.is_empty() {
@@ -174,11 +176,14 @@ pub async fn generate(
         let st = final_stats.ok_or_else(|| {
             BluekeeError::Inference("generation ended unexpectedly without stats".into())
         })?;
-        let (thinking, response) = if think_enabled {
+        let (thinking, mut response) = if think_enabled {
             extract_thinking(&full)
         } else {
             (None, full)
         };
+        if wants_json {
+            response = sanitize_json_output(&response);
+        }
         return Ok(Json(GenerateResponse {
             model: info.name,
             created_at: Utc::now(),

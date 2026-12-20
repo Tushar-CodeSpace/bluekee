@@ -14,7 +14,7 @@ use crate::engine::GenerationEvent;
 use crate::error::{BluekeeError, Result};
 use crate::structured::{
     ParsedToolCall, extract_thinking, extract_tool_calls, json_format_instruction,
-    tools_system_instruction,
+    sanitize_json_output, tools_system_instruction,
 };
 use crate::tokenizer::ChatMessage;
 
@@ -149,7 +149,9 @@ pub async fn chat(State(state): State<AppState>, Json(req): Json<ChatRequest>) -
     {
         extra_sys.push(ti);
     }
-    if let Some(fi) = json_format_instruction(req.format.as_ref()) {
+    let format_instr = json_format_instruction(req.format.as_ref());
+    let wants_json = format_instr.is_some();
+    if let Some(fi) = format_instr {
         extra_sys.push(fi);
     }
     let system_inject = if extra_sys.is_empty() {
@@ -202,7 +204,7 @@ pub async fn chat(State(state): State<AppState>, Json(req): Json<ChatRequest>) -
         } else {
             (None, full)
         };
-        let (tool_calls, content) = if has_tools {
+        let (tool_calls, mut content) = if has_tools {
             let (calls, rem) = extract_tool_calls(&after_think);
             let opt = if calls.is_empty() {
                 None
@@ -213,6 +215,9 @@ pub async fn chat(State(state): State<AppState>, Json(req): Json<ChatRequest>) -
         } else {
             (None, after_think)
         };
+        if wants_json && tool_calls.is_none() {
+            content = sanitize_json_output(&content);
+        }
 
         return Ok(Json(ChatResponse {
             model: info.name,

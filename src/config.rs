@@ -240,7 +240,7 @@ pub fn detect_physical_cores() -> usize {
         .unwrap_or(4)
 }
 
-/// Configure Candle/Rayon CPU thread pool env vars before the pool initializes.
+/// Configure Candle/Rayon CPU thread pool and glibc arena env vars before pools initialize.
 pub fn apply_thread_env(threads: usize) {
     let val = threads.max(1).to_string();
     // Safe to call early in `main()` before spawning worker threads/pools.
@@ -250,6 +250,9 @@ pub fn apply_thread_env(threads: usize) {
         }
         if std::env::var_os("CANDLE_NUM_THREADS").is_none() {
             std::env::set_var("CANDLE_NUM_THREADS", &val);
+        }
+        if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
+            std::env::set_var("MALLOC_ARENA_MAX", "2");
         }
     }
 }

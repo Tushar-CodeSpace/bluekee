@@ -59,6 +59,44 @@ pub fn json_format_instruction(format: Option<&serde_json::Value>) -> Option<Str
     }
 }
 
+/// Clean and validate JSON output when `format: "json"` or `response_format` is requested.
+/// Strips markdown code fences and extracts the outermost valid JSON object/array.
+pub fn sanitize_json_output(text: &str) -> String {
+    let trimmed = text.trim();
+    if serde_json::from_str::<serde_json::Value>(trimmed).is_ok() {
+        return trimmed.to_string();
+    }
+
+    // Strip ```json ... ``` or ``` ... ``` markdown fences.
+    if let Some(after_open) = trimmed.strip_prefix("```") {
+        let body = after_open
+            .strip_prefix("json")
+            .or_else(|| after_open.strip_prefix("JSON"))
+            .unwrap_or(after_open)
+            .trim_start();
+        if let Some(end) = body.rfind("```") {
+            let candidate = body[..end].trim();
+            if serde_json::from_str::<serde_json::Value>(candidate).is_ok() {
+                return candidate.to_string();
+            }
+        }
+    }
+
+    // Extract outermost balanced JSON object `{...}` or array `[...]`.
+    for (open, close) in [('{', '}'), ('[', ']')] {
+        if let (Some(start), Some(end)) = (trimmed.find(open), trimmed.rfind(close))
+            && end > start
+        {
+            let candidate = trimmed[start..=end].trim();
+            if serde_json::from_str::<serde_json::Value>(candidate).is_ok() {
+                return candidate.to_string();
+            }
+        }
+    }
+
+    trimmed.to_string()
+}
+
 /// Format tool definitions compactly for CPU-friendly small models.
 pub fn tools_system_instruction(tools: &[serde_json::Value]) -> Option<String> {
     if tools.is_empty() {
@@ -167,5 +205,19 @@ mod tests {
             json_format_instruction(Some(&serde_json::json!({"type": "json_object"}))).is_some()
         );
         assert!(json_format_instruction(None).is_none());
+    }
+
+    #[test]
+    fn sanitizes_fenced_and_prose_json_output() {
+        assert_eq!(sanitize_json_output(r#"{"a":1}"#), r#"{"a":1}"#);
+        assert_eq!(
+            sanitize_json_output("```json\n{\"city\": \"Delhi\"}\n```"),
+            r#"{"city": "Delhi"}"#
+        );
+        assert_eq!(
+            sanitize_json_output("Here is your JSON: [1, 2, 3] hope that helps!"),
+            "[1, 2, 3]"
+        );
+        assert_eq!(sanitize_json_output("not json"), "not json");
     }
 }

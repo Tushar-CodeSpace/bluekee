@@ -80,6 +80,9 @@ impl ModelBackend {
 
     pub(crate) fn mode_label(&self) -> String {
         match self {
+            Self::Streaming(m) if m.is_fully_cached() => {
+                format!("full-ram ({} layers, quant-embd)", m.total_layers())
+            }
             Self::Streaming(m) => format!(
                 "streaming ({}/{} layers cached)",
                 m.cached_layers(),

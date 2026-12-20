@@ -15,7 +15,8 @@ use crate::api::AppState;
 use crate::engine::{GenerationEvent, GenerationParams};
 use crate::error::{BluekeeError, Result};
 use crate::structured::{
-    extract_thinking, extract_tool_calls, json_format_instruction, tools_system_instruction,
+    extract_thinking, extract_tool_calls, json_format_instruction, sanitize_json_output,
+    tools_system_instruction,
 };
 use crate::tokenizer::ChatMessage;
 
@@ -157,7 +158,9 @@ pub async fn chat_completions(
     {
         extra_sys.push(ti);
     }
-    if let Some(fi) = json_format_instruction(req.response_format.as_ref()) {
+    let format_instr = json_format_instruction(req.response_format.as_ref());
+    let wants_json = format_instr.is_some();
+    if let Some(fi) = format_instr {
         extra_sys.push(fi);
     }
 
@@ -247,7 +250,12 @@ pub async fn chat_completions(
                 } else {
                     "length"
                 };
-                (None, Some(rem), r.to_string())
+                let cleaned = if wants_json {
+                    sanitize_json_output(&rem)
+                } else {
+                    rem
+                };
+                (None, Some(cleaned), r.to_string())
             }
         } else {
             let r = if st.done_reason == "stop" {
@@ -255,7 +263,12 @@ pub async fn chat_completions(
             } else {
                 "length"
             };
-            (None, Some(after_think), r.to_string())
+            let cleaned = if wants_json {
+                sanitize_json_output(&after_think)
+            } else {
+                after_think
+            };
+            (None, Some(cleaned), r.to_string())
         };
 
         return Ok(Json(ChatCompletionResponse {

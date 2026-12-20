@@ -55,17 +55,17 @@ See [docs/architecture.md](docs/architecture.md) for the full module map, KV-cac
 
 Measured on an **AMD Ryzen 5 5500U** (6 physical cores / 12 threads, CPU-only, 10.5 GB RAM) with **`qwen2.5:3b` (`Q4_K_M`)**, same prompt, `temperature: 0`, `num_predict: 48`, `repeat_penalty: 1.0`, `num_ctx: 2048`. Full report in [docs/benchmarks.md](docs/benchmarks.md).
 
-| Metric | Ollama `0.40.21` (snap) | `bluekee 0.1.0` (Full RAM) | `bluekee 0.1.0` (Streaming 6/36)* |
+| Metric | Ollama `0.40.21` (snap) | `bluekee 0.1.0` (`quant-embd` 36/36)* | `bluekee 0.1.0` (Streaming 6/36)* |
 | --- | --- | --- | --- |
-| Install footprint | `2.54 GB` (`44 MB` + `2.5 GB` libs) | **`11 MB`** | **`11 MB`** |
+| Install footprint | `2.54 GB` (`44 MB` + `2.5 GB` libs) | **`11 MB`** (`3.2 MB` `.deb`) | **`11 MB`** |
 | Idle server RSS | `21.6–22.8 MB` | **`7.1 MB`** | **`7.1 MB`** |
-| Cold load time | **`4,630 ms`** | `4,717 ms` | **`1,104 ms`** |
-| Turn 1 prefill (`46 tok`) | **`51.9 tok/s`** | `11.5 tok/s` | `7.8 tok/s` (30 tok) |
-| Turn 1 decode | **`12.1 tok/s`** | `7.4 tok/s` | `0.4 tok/s` (10 tok) |
-| Turn 2 warm KV prefill | **`409.4 ms`** (`273.6 tok/s`) | `419.8 ms` (`264.4 tok/s`) | — |
-| Loaded RSS | `2.02 GB` | `5.31 GB` (`ctx=32768` + f32 embd) | **`1.71 GB`** |
+| Cold load time | `4,630 ms` | **`783 ms`** *(5.9× faster)* | **`793 ms`** *(5.8× faster)* |
+| Turn 1 prefill | **`51.9 tok/s`** | `10.3 tok/s` | `8.9 tok/s` |
+| Turn 1 decode | **`12.1 tok/s`** | **`8.5 tok/s`** | `0.6 tok/s` |
+| Turn 2 warm KV prefill | **`409.4 ms`** | `419.8 ms` *(~tied)* | — |
+| Loaded / Peak RSS | `2.02 GB` | `3.74 GB` *(`MALLOC_ARENA_MAX=2`)* | **`1.24 GB`** *(38% lower)* |
 
-*\*Streaming row measured via `bluekee --streaming --streaming-layers 6 run qwen2.5:3b -v --max-tokens 16 "hi"`. On `qwen2.5:0.5b`, `bluekee` hits **`33.8 tok/s`** decode in full RAM (`1.12 GB` RSS) or **`551.7 MB` Peak RSS** streaming 2/24 layers (`776 ms` load).*
+*\*`quant-embd` keeps `token_embd.weight` quantized and shares tied `Arc<QTensor>` weights (default for `qwen2`/`llama`). On `qwen2.5:0.5b`: **`35.7 tok/s`** decode, **`575 ms`** load, **`566.8 MB` Peak RSS**. On `llama3.2:1b`: **`17.5 tok/s`** decode (or **`1.04 GB` RSS** streaming 4/16).*
 
 ---
 
@@ -83,6 +83,16 @@ Measured on an **AMD Ryzen 5 5500U** (6 physical cores / 12 threads, CPU-only, 1
 ---
 
 ## Installation & Quick Start
+
+### Debian / Ubuntu (`apt install`, after signed `v*` release)
+
+```bash
+curl -fsSL https://tushar-codespace.github.io/bluekee/install-apt.sh | sudo bash
+```
+
+> Published automatically by [release.yml](.github/workflows/release.yml) when a `v*` tag is pushed with `APT_GPG_PRIVATE_KEY` configured. See [docs/installation.md](docs/installation.md) for manual keyring setup and `systemd` service configuration.
+
+### Build from Source (Recommended for Best CPU Speed)
 
 ```bash
 git clone https://github.com/Tushar-CodeSpace/bluekee.git

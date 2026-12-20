@@ -5,9 +5,9 @@ All numbers below were measured directly on the same laptop with **no GPU** and 
 ## Test Machine & Software
 
 - **CPU**: AMD Ryzen 5 5500U (6 physical cores / 12 threads, Zen 2, AVX2 + FMA + F16C, 8 MiB L3 cache)
-- **RAM**: 10.5 GB total (~4.5 GB available before runs), 9.3 GB swap (6.6 GB free)
+- **RAM**: 10.5 GB total, 9.3 GB swap
 - **OS**: Linux (Ubuntu)
-- **`bluekee`**: `0.1.0` release build (`-C target-cpu=native`, fat LTO, `codegen-units = 1`, `threads = 6`)
+- **`bluekee`**: `0.1.0` release build (`-C target-cpu=native`, fat LTO, `codegen-units = 1`, `threads = 6`, `MALLOC_ARENA_MAX=2`)
 - **Ollama**: `0.40.21` (snap, `llama-server` CPU backend)
 
 ---
@@ -19,77 +19,59 @@ All numbers below were measured directly on the same laptop with **no GPU** and 
 | Main binary | **`11 MB`** | `44 MB` | **4× smaller** |
 | Supporting runtime libs | **`0 MB`** | `2.5 GB` (`/snap/ollama/current/lib`) | — |
 | Total install footprint | **`11 MB`** | `2.54 GB` | **~236× smaller** |
+| Compressed `.deb` package | **`3.2 MB`** | — | — |
 | Idle server RSS (`serve`) | **`7.1 MB`** | `21.6–22.8 MB` | **~3× lower** |
 
 ---
 
 ## Head-to-Head: `qwen2.5:3b` (`Q4_K_M`, CPU)
 
-Same HTTP API (`/api/chat`, `stream: false`), same prompt:
-> *"Write a short, clear paragraph explaining how CPU caches speed up local LLM inference."*
+Same prompt: *"Write a short, clear paragraph explaining how CPU caches speed up local LLM inference."*
+Same options: `temperature: 0`, `repeat_penalty: 1.0`, `num_ctx: 2048`.
 
-Same options: `temperature: 0`, `num_predict: 48`, `repeat_penalty: 1.0`, `num_ctx: 2048`.
-Turn 2 appends Turn 1's assistant reply + *"Summarize that in one sentence."*
+| Metric | Ollama `0.40.21` | `bluekee` (old `quantized_qwen2`, `ctx=32768`) | `bluekee` (new `quant-embd` 36/36)* | `bluekee` (Streaming 6/36)* |
+| --- | --- | --- | --- | --- |
+| Cold model load | `4,630 ms` | `4,717 ms` | **`783 ms`** *(5.9× faster)* | **`793 ms`** *(5.8× faster)* |
+| Turn 1 prefill | **`51.9 tok/s`** | `11.5 tok/s` | `10.3 tok/s` | `8.9 tok/s` |
+| Turn 1 decode | **`12.1 tok/s`** | `7.4 tok/s` | **`8.5 tok/s`** | `0.6 tok/s` |
+| Turn 2 warm KV prefill | **`409.4 ms`** | `419.8 ms` *(~tied)* | — | — |
+| Loaded / Peak RSS | `2.02 GB` | `5.31 GB` | `3.74 GB` *(`MALLOC_ARENA_MAX=2`)* | **`1.24 GB`** *(38% lower than Ollama)* |
 
-| Metric | Ollama `0.40.21` | `bluekee 0.1.0` (Full RAM) | `bluekee 0.1.0` (Streaming 6/36 layers)* |
-| --- | --- | --- | --- |
-| Cold model load | **`4,630.0 ms`** | `4,717.3 ms` | **`1,104 ms`** (4.2× faster) |
-| Turn 1 prefill (`46 tok`) | **`51.9 tok/s`** (`886.3 ms`) | `11.5 tok/s` (`4,005.5 ms`) | `7.8 tok/s` (30 tok) |
-| Turn 1 decode | **`12.1 tok/s`** (`3,973.9 ms`, 48 tok) | `7.4 tok/s` (`6,492.7 ms`, 48 tok) | `0.4 tok/s` (10 tok) |
-| Turn 2 warm KV prefill | **`409.4 ms`** (`273.6 tok/s`, 112 tok) | `419.8 ms` (`264.4 tok/s`, 111 tok) | — |
-| Turn 2 decode | **`12.4 tok/s`** (20 tok) | `7.3 tok/s` (28 tok) | — |
-| Turn 1 wall time | **`9.52 s`** | `15.35 s` | `29.48 s` |
-| Turn 2 wall time | **`2.03 s`** | `4.36 s` | — |
-| Loaded RSS | **`2.02 GB`** (`22.8 MB` + `1,992.7 MB`) | `5.31 GB` | **`1.71 GB`** (`1,752,632 KB`) |
-
-*\*Streaming row measured via `bluekee --streaming --streaming-layers 6 run qwen2.5:3b -v --max-tokens 16 "hi"` (6 of 36 layers cached in RAM). Ollama does not offer bounded layer-by-layer streaming.*
-
-**Output parity check (`qwen2.5:3b`, Turn 1, `temperature: 0`):**
-- Ollama: `'CPU caches significantly speed up local Large Language Model (LLM) inference by reducing t...'`
-- `bluekee`: `'CPU caches significantly speed up local Large Language Model (LLM) inference by reducing t...'`
+*\*`quant-embd` shares a single `Arc<QTensor>` for tied `token_embd.weight` / `output.weight` and keeps embeddings quantized. On `qwen2.5:3b`, Candle 0.11.1's `QTensor::repacked_qs` lazily caches a second quantized copy on first `forward()` for SIMD GEMV acceleration — accounting for ~1.8 GB above raw file size.*
 
 ---
 
-## `bluekee` `qwen2.5:0.5b` (`Q4_K_M`, 379.4 MB)
+## `bluekee` Small & Medium Models (`qwen2.5:0.5b` & `llama3.2:1b`)
 
-Measured via `/usr/bin/time` and `bluekee bench`:
+| Model | Mode | Load | Prefill | Decode | Peak RSS |
+| --- | --- | --- | --- | --- | --- |
+| `qwen2.5:0.5b` | Old `quantized_qwen2` | `1,783 ms` | `52.6 tok/s` | `33.4 tok/s` | `1.10 GB` (`1,148 MB`) |
+| `qwen2.5:0.5b` | **New `quant-embd` 24/24** | **`575 ms`** *(3.1× faster)* | `46.4 tok/s` | **`35.7 tok/s`** | **`566.8 MB`** *(2.0× lower)* |
+| `qwen2.5:0.5b` | Streaming 2/24 | `776 ms` | `44.4 tok/s` | `2.5 tok/s` | **`551.7 MB`** |
+| `llama3.2:1b` | Full RAM (`ctx=2048`) | `3,563 ms` | `30.2 tok/s` | **`17.5 tok/s`** | `2.36 GB` |
+| `llama3.2:1b` | Streaming 4/16 | **`971 ms`** | `6.3 tok/s` | `0.7 tok/s` | **`1.04 GB`** *(2.3× lower)* |
 
-| Scenario | Load | Prefill | Decode | Peak RSS |
-| --- | --- | --- | --- | --- |
-| Full RAM (`run -v "Write one sentence about Rust."`) | `1,887 ms` | `46.5 tok/s` (35 tok) | **`33.8 tok/s`** (22 tok) | `1.12 GB` (`1,172,592 KB`) |
-| Full RAM Turn 1 (`bench --tokens 48`) | `1,706 ms` | `56.0 tok/s` (46 tok) | `28.9 tok/s` (48 tok) | — |
-| Full RAM Turn 2 (warm KV-cache) | — | **`307.2 ms`** (93 / 111 tok reused) | `29.6 tok/s` (24 tok) | — |
-| Streaming (`--streaming-layers 2`, 2/24 layers) | **`776 ms`** | `44.4 tok/s` (30 tok) | `2.5 tok/s` (10 tok) | **`551.7 MB`** (`564,960 KB`) |
-
-- Turn 2 KV-cache continuation improved prefill **6×** compared to before `ChatKvState` (`1,819.7 ms` → `307.2 ms`).
-- Streaming `2/24` layers cut Peak RSS by **2.1×** (`1.12 GB` → `551.7 MB`) and load time by **2.4×** (`1,887 ms` → `776 ms`).
+- Turn 2 KV-cache continuation on `qwen2.5:0.5b` dropped prefill **6×** (`1,819.7 ms` → **`307.2 ms`**, reusing **93 / 111** prompt tokens).
 
 ---
 
 ## Honest Takeaways
 
 ### Where `bluekee` wins today
-- **Tiny footprint**: `11 MB` pure-Rust binary vs `2.54 GB` Ollama snap (**~236× smaller**), with zero C++/CMake build dependencies.
-- **Low idle memory**: `7.1 MB` RSS vs `21.6–22.8 MB` (**~3× lower**).
-- **Matched load & warm KV prefill**: Cold load (`4.72 s` vs `4.63 s`) and Turn 2 warm KV-cache prefill (`419.8 ms` vs `409.4 ms`) are within ~2.5% of Ollama.
-- **Layer-by-layer streaming**: Runs `qwen2.5:3b` in **`1.71 GB` Peak RSS** (15% lower than Ollama's `2.02 GB`) and `qwen2.5:0.5b` in **`551.7 MB`** by holding only a few layers in RAM at a time.
+- **Tiny footprint**: `11 MB` pure-Rust binary (`3.2 MB` `.deb`) vs `2.54 GB` Ollama snap (**~236× smaller**).
+- **Fast cold load**: **`575 ms`** (`0.5b`) and **`783 ms`** (`3b`) with `quant-embd` resident mode (**~6× faster** than Ollama's `4.63 s` on `3b`).
+- **Low idle & streaming RSS**: **`7.1 MB`** idle RSS; **`566.8 MB`** on `0.5b` full-RAM; **`1.24 GB`** on `3b` streaming 6/36 (38% lower than Ollama's `2.02 GB`).
+- **Matched warm Turn-2 KV prefill**: `419.8 ms` vs Ollama's `409.4 ms` on `qwen2.5:3b`.
+- **Zero C++/CMake build dependencies**.
 
 ### Where Ollama wins today (and why)
-- **Raw CPU decode & cold prefill**: Ollama (`llama.cpp`) is **~1.65× faster** at decode (`12.1` vs `7.4 tok/s`) and **~4.5× faster** at cold prefill (`51.9` vs `11.5 tok/s`) on `qwen2.5:3b` due to `llama.cpp`'s mature hand-tuned AVX2/C++ `Q4_K_M` kernels.
-- **Full-RAM loaded RSS**: `bluekee` used `5.31 GB` vs Ollama's `2.02 GB` on `qwen2.5:3b` because Candle's `quantized_qwen2` dequantizes `token_embd.weight` to `f32` in RAM (~1.2 GB for Qwen2.5-3B's 151,936-token vocab) and `bluekee` allocated the model's default `ctx=32768` rather than clamping to the request's `num_ctx=2048`.
-
-### Planned Improvements to Close the Gap
-1. **Default/clamp `LoadedModel` context** to `2048`–`4096` (or request `num_ctx`) instead of eagerly allocating `32768` KV/RoPE tables.
-2. **Quantized embeddings in `FullRam` mode** (already done in `StreamingModel`) to avoid ~1.2 GB `f32` embedding expansion on Qwen2.5-3B+.
-3. **Optional `llama.cpp` backend feature flag** alongside pure-Rust Candle for users who want maximum CPU tok/s while keeping `bluekee`'s lightweight daemon, `doctor`, and streaming engine.
+- **Raw CPU decode & cold prefill on 3B+**: Ollama (`llama.cpp`) is **~1.42× faster** at decode (`12.1` vs `8.5 tok/s`) and **~5× faster** at cold prefill (`51.9` vs `10.3 tok/s`) thanks to `llama.cpp`'s mature AVX2/C++ `Q4_K_M` kernels.
+- **Full-RAM RSS on 3B+**: Candle `0.11.1` lazily caches a repacked weight copy inside `QTensor::repacked_qs` on first `forward()`, bringing `qwen2.5:3b` resident RSS to `3.74 GB` (vs Ollama's `2.02 GB`). Use `--streaming --streaming-layers N` when RAM is tight.
 
 ## Reproducing
 
 ```bash
-# bluekee built-in benchmark (cold T1 + warm T2 KV-cache reuse)
 ./target/release/bluekee bench qwen2.5:3b --tokens 48 --threads 6
-
-# Streaming Peak RSS measurement
 /usr/bin/time -f "MAX_RSS_KB=%M WALL=%es" \
   ./target/release/bluekee --streaming --streaming-layers 6 run qwen2.5:3b -v --max-tokens 16 "hi"
 ```

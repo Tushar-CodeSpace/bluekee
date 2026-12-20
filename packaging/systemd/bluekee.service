@@ -10,6 +10,7 @@ StateDirectory=bluekee
 Environment=BLUEKEE_MODELS=/var/lib/bluekee/models
 Environment=BLUEKEE_HOST=127.0.0.1:11434
 Environment=BLUEKEE_MAX_LOADED=1
+Environment=MALLOC_ARENA_MAX=2
 Environment=RUST_LOG=bluekee=info,warn
 ExecStart=/usr/bin/bluekee serve
 Restart=on-failure

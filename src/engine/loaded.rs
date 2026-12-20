@@ -72,8 +72,11 @@ impl LoadedModel {
             .map(|s| s.to_lowercase())
             .unwrap_or_else(|| "llama".into());
 
-        let requested_ctx = info.context_length.unwrap_or(2048).clamp(256, 32768) as usize;
         let mem = SystemMemory::probe();
+        let model_max_ctx = info.context_length.unwrap_or(2048).clamp(256, 32768) as usize;
+        // Clamp eager RoPE/KV allocation to a laptop-friendly default (2048 on <=12 GB RAM,
+        // 4096 otherwise) unless the user/Modelfile explicitly overrides `num_ctx`.
+        let requested_ctx = mem.default_load_ctx().min(model_max_ctx);
         let plan = ModelMemoryProfile::from_gguf(&info.gguf_path, info.size).map(|profile| {
             plan_model_load(
                 &profile,

@@ -12,7 +12,40 @@ No CUDA toolkit, CMake, or `libssl-dev` is required.
 
 ---
 
-## Option 1: Build from Source (Recommended for Best CPU Speed)
+## Option 1: Debian / Ubuntu (`apt install` & `apt update`)
+
+> **Note:** The signed APT repository is published automatically by `.github/workflows/release.yml` when a `v*` release tag is pushed with `APT_GPG_PRIVATE_KEY` configured in GitHub Secrets. Until the first signed release is live, use **Option 2 (Build from Source)**.
+
+Quick setup (one line):
+
+```bash
+curl -fsSL https://tushar-codespace.github.io/bluekee/install-apt.sh | sudo bash
+```
+
+Or add the signed APT repository manually:
+
+```bash
+sudo mkdir -p /etc/apt/keyrings
+curl -fsSL https://tushar-codespace.github.io/bluekee/KEY.gpg | sudo gpg --dearmor -o /etc/apt/keyrings/bluekee.gpg
+echo "deb [signed-by=/etc/apt/keyrings/bluekee.gpg] https://tushar-codespace.github.io/bluekee stable main" | sudo tee /etc/apt/sources.list.d/bluekee.list
+sudo apt update
+sudo apt install bluekee
+```
+
+The package installs:
+- `/usr/bin/bluekee`
+- `/lib/systemd/system/bluekee.service` (includes `MALLOC_ARENA_MAX=2` and `BLUEKEE_MAX_LOADED=1`)
+- `/usr/share/doc/bluekee/` (`README.md`, `copyright`)
+
+Future releases upgrade seamlessly:
+
+```bash
+sudo apt update && sudo apt upgrade
+```
+
+---
+
+## Option 2: Build from Source (Recommended for Best CPU Speed)
 
 By default, `.cargo/config.toml` enables `-C target-cpu=native`, optimizing AVX2/FMA/F16C/BMI2 instructions for your exact CPU:
 
@@ -38,7 +71,7 @@ bluekee --version
 
 ---
 
-## Option 2: Install Directly via Cargo
+## Option 3: Install Directly via Cargo
 
 ```bash
 cargo install --git https://github.com/Tushar-CodeSpace/bluekee.git
@@ -46,7 +79,7 @@ cargo install --git https://github.com/Tushar-CodeSpace/bluekee.git
 
 ---
 
-## Option 3: Portable Binary (For Older CPUs)
+## Option 4: Portable Binary (For Older CPUs)
 
 If you plan to copy the compiled binary to a different machine with an older CPU, comment out the `rustflags` line in `.cargo/config.toml` before building:
 
@@ -115,8 +148,10 @@ bluekee bench qwen2.5:0.5b --tokens 48
 ## Uninstalling
 
 ```bash
+sudo apt remove --purge bluekee 2>/dev/null || true
+sudo rm -f /etc/apt/sources.list.d/bluekee.list /etc/apt/keyrings/bluekee.gpg
 systemctl --user disable --now bluekee 2>/dev/null || true
 rm -f ~/.config/systemd/user/bluekee.service
-cargo uninstall bluekee
+cargo uninstall bluekee 2>/dev/null || true
 rm -rf ~/.bluekee   # removes Bluekee-downloaded models and manifests
 ```
