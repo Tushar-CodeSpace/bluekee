@@ -140,7 +140,7 @@
     <div class="container nav">
       <div class="brand">
         <span>bluekee</span>
-        <span class="badge">v0.1.1 · Pure Rust</span>
+        <span class="badge">v0.2.0 · Pure Rust</span>
       </div>
       <nav class="nav-links">
         <a href="#features">Features</a>
@@ -243,9 +243,10 @@
         </tbody>
       </table>
       <p style="color:var(--muted); font-size:0.88rem; margin-top:6px;">
-        *<code>quant-embd</code> shares a single <code>Arc&lt;QTensor&gt;</code> for tied <code>token_embd.weight</code>/<code>output.weight</code> (default for <code>qwen2</code> &amp; <code>llama</code>).
-        Also live-tested: <code>qwen2.5:0.5b</code> (<strong>575 ms</strong> load · <strong>35.7 tok/s</strong> · <strong>566.8 MB</strong> RSS) and <code>llama3.2:1b</code> (<strong>17.5 tok/s</strong> full RAM · <strong>1.04 GB</strong> RSS streaming 4/16).
-        On <code>qwen2.5:3b</code>, Candle 0.11.1's <code>QTensor::repacked_qs</code> lazily caches a second quantized copy on first <code>forward()</code> (~1.8 GB above raw weights); two-turn <code>bench</code> peaked at 4.07 GB with <code>MALLOC_ARENA_MAX=2</code>.
+        *<code>quant-embd</code> shares a single <code>Arc&lt;QTensor&gt;</code> for tied <code>token_embd.weight</code>/<code>output.weight</code> (default for <code>qwen2</code>, <code>qwen3</code> &amp; <code>llama</code>).
+        Also live-tested: <code>qwen2.5:0.5b</code> (<strong>575 ms</strong> load · <strong>35.7 tok/s</strong> · <strong>566.8 MB</strong> RSS), <code>qwen3:0.6b</code> (<strong>715 ms</strong> load · <strong>25.5 tok/s</strong> · <strong>440 MB</strong> streaming 4/28), <code>llama3.2:1b</code> (<strong>17.5 tok/s</strong> full RAM · <strong>1.04 GB</strong> streaming 4/16), and <code>gemma3:1b</code> (<strong>16.2 tok/s</strong>).
+        Live HTTP <code>/api/chat</code> vs Ollama 0.40.21 on <code>qwen2.5-coder:1.5b</code>: <strong>703 ms</strong> vs 2,312 ms cold load (3.3× faster), <strong>17.8 MB</strong> vs 21.9 MB idle RSS, <strong>232.9 ms</strong> vs 214.6 ms warm Turn-2 prefill (~tied), 13.3 vs 22.2 tok/s decode.
+        <code>malloc_trim(0)</code> returns freed model weights immediately on unload (1,467.7 MB → 43.6 MB RSS).
       </p>
       <img class="doc-img" src="images/comparison-decision-guide.png" alt="When to Choose Each Local LLM Mode and Runtime">
     </section>
