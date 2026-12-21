@@ -62,7 +62,7 @@ Supported fields:
 - `model` (required), `prompt`, `suffix` (FIM `<|fim_prefix|>...<|fim_suffix|>...<|fim_middle|>`), `system`, `raw`
 - `POST` requests work with or without `-H "Content-Type: application/json"` (middleware injects `application/json` for headerless `curl -d` compatibility, matching Ollama).
 - `format`: `"json"` or a JSON Schema object (non-streaming responses run `sanitize_json_output()` to strip markdown fences and extract valid `{...}`/`[...]`)
-- `think`: `true` separates `<think>...</think>` blocks into `thinking` (non-streaming)
+- `think`: `true` separates `<think>...</think>` blocks into `thinking` (both streaming and non-streaming)
 - `context`: token ID array returned from prior call for exact continuation
 - `keep_alive`: seconds (number), duration string (`"5m"`, `"1h"`), `0` (unload), or `-1` (keep forever)
 - `options`: `temperature`, `top_p`, `top_k`, `seed`, `num_predict`, `num_ctx`, `repeat_penalty`, `repeat_last_n`, `stop`
@@ -84,8 +84,8 @@ Generates the next assistant message (NDJSON streaming by default; set `"stream"
 
 Supported fields:
 - `model` (required), `messages` (`[{ role, content }]`), `tools`, `format`, `think`, `stream`, `keep_alive`, `options`
-- When `tools` are provided (non-streaming), tool definitions are injected into the system prompt and `<tool_call>{...}</tool_call>` blocks are returned in `message.tool_calls`.
-- When `think: true` (non-streaming), `<think>...</think>` reasoning is separated into `message.thinking`.
+- When `tools` are provided (streaming and non-streaming), tool definitions are injected into the system prompt and `<tool_call>{...}</tool_call>` blocks are returned in `message.tool_calls`.
+- When `think: true` (streaming and non-streaming), `<think>...</think>` reasoning is separated into `message.thinking`.
 
 ```bash
 curl http://127.0.0.1:11434/api/chat -d '{
@@ -113,7 +113,7 @@ curl http://127.0.0.1:11434/api/chat -d '{
   - Supports `stream` (SSE ending with `data: [DONE]`), `stream_options.include_usage`
   - Supports `temperature`, `top_p`, `max_tokens` / `max_completion_tokens`, `seed`, `stop` (string or array), `frequency_penalty` / `presence_penalty`
   - Supports `response_format` (`json_object` / `json_schema`)
-  - Supports `tools` (non-streaming `tool_calls` extraction) and `reasoning_content` (from `<think>...</think>`)
+  - Supports `tools` (streaming and non-streaming `tool_calls` extraction) and `reasoning_content` (streaming and non-streaming from `<think>...</think>`)
 - `POST /v1/completions` — Legacy text completion endpoint (JSON & SSE streaming).
 - `POST /v1/embeddings` — Returns OpenAI embedding list format using the same lazy quantized embedding lookup as `/api/embed`.
 

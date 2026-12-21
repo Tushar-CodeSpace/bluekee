@@ -20,8 +20,10 @@ use crate::engine::EngineManager;
 use crate::error::{BluekeeError, Result};
 use crate::model_store::ModelStore;
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    // Must execute before Tokio/tracing/Rayon spawn any worker threads.
+    config::apply_early_allocator_tuning();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
@@ -40,7 +42,11 @@ async fn main() {
     // Must run before Candle/Rayon initializes its global thread pool.
     config::apply_thread_env(config.threads);
 
-    if let Err(err) = dispatch(cli.command, config).await {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("failed to initialize tokio runtime");
+    if let Err(err) = rt.block_on(dispatch(cli.command, config)) {
         eprintln!("Error: {err}");
         std::process::exit(1);
     }

@@ -12,7 +12,10 @@ use super::{OllamaOptions, ndjson_response};
 use crate::api::{AppState, parse_keep_alive_json};
 use crate::engine::GenerationEvent;
 use crate::error::{BluekeeError, Result};
-use crate::structured::{extract_thinking, json_format_instruction, sanitize_json_output};
+use crate::structured::{
+    StreamSegment, ThinkingStreamSplitter, extract_thinking, json_format_instruction,
+    sanitize_json_output,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct GenerateRequest {
@@ -205,44 +208,80 @@ pub async fn generate(
     let model_name = info.name;
     let (out_tx, out_rx) = mpsc::channel::<std::result::Result<String, Infallible>>(64);
     tokio::spawn(async move {
-        while let Some(ev) = rx.recv().await {
-            let line = match ev {
-                GenerationEvent::Token(tok) => serde_json::to_string(&GenerateResponse {
-                    model: model_name.clone(),
-                    created_at: Utc::now(),
-                    response: tok,
-                    thinking: None,
-                    done: false,
-                    done_reason: None,
-                    context: None,
-                    total_duration: None,
-                    load_duration: None,
-                    prompt_eval_count: None,
-                    prompt_eval_duration: None,
-                    eval_count: None,
-                    eval_duration: None,
-                }),
-                GenerationEvent::Done(st) => serde_json::to_string(&GenerateResponse {
-                    model: model_name.clone(),
-                    created_at: Utc::now(),
-                    response: String::new(),
-                    thinking: None,
-                    done: true,
-                    done_reason: Some(st.done_reason),
-                    context: Some(st.context),
-                    total_duration: Some(st.total_duration_ns),
-                    load_duration: Some(st.load_duration_ns),
-                    prompt_eval_count: Some(st.prompt_eval_count),
-                    prompt_eval_duration: Some(st.prompt_eval_duration_ns),
-                    eval_count: Some(st.eval_count),
-                    eval_duration: Some(st.eval_duration_ns),
-                }),
-                GenerationEvent::Error(e) => Ok(serde_json::json!({ "error": e }).to_string()),
+        let mut think_splitter = think_enabled.then(ThinkingStreamSplitter::new);
+        let send_seg = |seg: StreamSegment, model_name: &str| {
+            let (response, thinking) = match seg {
+                StreamSegment::Content(c) => (c, None),
+                StreamSegment::Thinking(t) => (String::new(), Some(t)),
             };
-            if let Ok(json_line) = line
-                && out_tx.send(Ok(format!("{json_line}\n"))).await.is_err()
-            {
-                break;
+            serde_json::to_string(&GenerateResponse {
+                model: model_name.to_string(),
+                created_at: Utc::now(),
+                response,
+                thinking,
+                done: false,
+                done_reason: None,
+                context: None,
+                total_duration: None,
+                load_duration: None,
+                prompt_eval_count: None,
+                prompt_eval_duration: None,
+                eval_count: None,
+                eval_duration: None,
+            })
+        };
+
+        while let Some(ev) = rx.recv().await {
+            match ev {
+                GenerationEvent::Token(tok) => {
+                    let segs = if let Some(ref mut sp) = think_splitter {
+                        sp.push(&tok)
+                    } else {
+                        vec![StreamSegment::Content(tok)]
+                    };
+                    for seg in segs {
+                        if let Ok(json_line) = send_seg(seg, &model_name)
+                            && out_tx.send(Ok(format!("{json_line}\n"))).await.is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
+                GenerationEvent::Done(st) => {
+                    if let Some(ref mut sp) = think_splitter {
+                        for seg in sp.finish() {
+                            if let Ok(json_line) = send_seg(seg, &model_name)
+                                && out_tx.send(Ok(format!("{json_line}\n"))).await.is_err()
+                            {
+                                return;
+                            }
+                        }
+                    }
+                    let line = serde_json::to_string(&GenerateResponse {
+                        model: model_name.clone(),
+                        created_at: Utc::now(),
+                        response: String::new(),
+                        thinking: None,
+                        done: true,
+                        done_reason: Some(st.done_reason),
+                        context: Some(st.context),
+                        total_duration: Some(st.total_duration_ns),
+                        load_duration: Some(st.load_duration_ns),
+                        prompt_eval_count: Some(st.prompt_eval_count),
+                        prompt_eval_duration: Some(st.prompt_eval_duration_ns),
+                        eval_count: Some(st.eval_count),
+                        eval_duration: Some(st.eval_duration_ns),
+                    });
+                    if let Ok(json_line) = line {
+                        let _ = out_tx.send(Ok(format!("{json_line}\n"))).await;
+                    }
+                    break;
+                }
+                GenerationEvent::Error(e) => {
+                    let json_line = serde_json::json!({ "error": e }).to_string();
+                    let _ = out_tx.send(Ok(format!("{json_line}\n"))).await;
+                    break;
+                }
             }
         }
     });

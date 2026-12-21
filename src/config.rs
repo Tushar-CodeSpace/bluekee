@@ -191,6 +191,7 @@ fn discover_ollama_dirs(bluekee_models: &PathBuf) -> Vec<PathBuf> {
                 .join("models"),
         );
     }
+    candidates.push(PathBuf::from("/var/snap/ollama/common/models"));
     candidates.push(PathBuf::from("/usr/share/ollama/.ollama/models"));
 
     let mut out = Vec::new();
@@ -240,6 +241,22 @@ pub fn detect_physical_cores() -> usize {
         .unwrap_or(4)
 }
 
+/// Configure glibc arena cap immediately at process startup (before Tokio spawns threads).
+/// Calling `mallopt(M_ARENA_MAX, 2)` takes effect even though glibc is already loaded.
+pub fn apply_early_allocator_tuning() {
+    if std::env::var_os("MALLOC_ARENA_MAX").is_some() {
+        return;
+    }
+    #[cfg(all(unix, target_env = "gnu"))]
+    unsafe {
+        // M_ARENA_MAX is -8 in glibc <malloc.h>; keep 2 arenas to avoid multi-thread RSS bloat.
+        libc::mallopt(-8, 2);
+    }
+    unsafe {
+        std::env::set_var("MALLOC_ARENA_MAX", "2");
+    }
+}
+
 /// Configure Candle/Rayon CPU thread pool and glibc arena env vars before pools initialize.
 pub fn apply_thread_env(threads: usize) {
     let val = threads.max(1).to_string();
@@ -250,9 +267,6 @@ pub fn apply_thread_env(threads: usize) {
         }
         if std::env::var_os("CANDLE_NUM_THREADS").is_none() {
             std::env::set_var("CANDLE_NUM_THREADS", &val);
-        }
-        if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
-            std::env::set_var("MALLOC_ARENA_MAX", "2");
         }
     }
 }

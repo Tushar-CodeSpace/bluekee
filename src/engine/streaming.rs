@@ -7,7 +7,7 @@
 //! (`max_cached_layers`, down to 1 layer!). Per-layer KV caches are kept separately
 //! so evicting a layer's weights never drops conversation context.
 //!
-//! Supports: `llama` (and `mistral`/`smollm`/`smollm2`/`tinyllama`) and `qwen2`.
+//! Supports: `llama` (and `mistral`/`smollm`/`smollm2`/`tinyllama`), `qwen2`, and `qwen3`.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
@@ -29,6 +29,8 @@ struct StreamLayer {
     attn_q: QMatMul,
     attn_k: QMatMul,
     attn_v: QMatMul,
+    attn_q_norm: Option<RmsNorm>,
+    attn_k_norm: Option<RmsNorm>,
     attn_bq: Option<Tensor>,
     attn_bk: Option<Tensor>,
     attn_bv: Option<Tensor>,
@@ -47,6 +49,7 @@ impl StreamLayer {
         layer_idx: usize,
         device: &Device,
         expect_qkv_bias: bool,
+        expect_qk_norm: bool,
         eps: f64,
     ) -> Result<Self> {
         let map_e = |e: candle_core::Error| {
@@ -114,10 +117,27 @@ impl StreamLayer {
         )
         .map_err(map_e)?;
 
+        let (attn_q_norm, attn_k_norm) = if expect_qk_norm {
+            let qn = ct
+                .tensor(reader, &format!("{p}.attn_q_norm.weight"), device)
+                .map_err(map_e)?;
+            let kn = ct
+                .tensor(reader, &format!("{p}.attn_k_norm.weight"), device)
+                .map_err(map_e)?;
+            (
+                Some(RmsNorm::from_qtensor(qn, eps).map_err(map_e)?),
+                Some(RmsNorm::from_qtensor(kn, eps).map_err(map_e)?),
+            )
+        } else {
+            (None, None)
+        };
+
         Ok(Self {
             attn_q,
             attn_k,
             attn_v,
+            attn_q_norm,
+            attn_k_norm,
             attn_bq,
             attn_bk,
             attn_bv,
@@ -149,6 +169,7 @@ pub struct StreamingModel {
     rms_norm_eps: f64,
     rope_is_neox: bool,
     expect_qkv_bias: bool,
+    expect_qk_norm: bool,
     max_cached_layers: usize,
     layer_cache: HashMap<usize, StreamLayer>,
     lru_order: VecDeque<usize>,
@@ -205,8 +226,9 @@ impl StreamingModel {
         let rope_freq_base = md_f32("rope.freq_base", 10_000.0);
 
         let expect_qkv_bias = arch == "qwen2";
-        // Qwen2 uses NeoX (split-half) RoPE; Llama/Mistral/SmolLM use interleaved RoPE.
-        let rope_is_neox = arch == "qwen2";
+        let expect_qk_norm = arch == "qwen3";
+        // Qwen2 and Qwen3 use NeoX (split-half) RoPE; Llama/Mistral/SmolLM use interleaved RoPE.
+        let rope_is_neox = matches!(arch.as_str(), "qwen2" | "qwen3");
 
         let tok_embd = Arc::new(
             content
@@ -251,6 +273,7 @@ impl StreamingModel {
             rms_norm_eps,
             rope_is_neox,
             expect_qkv_bias,
+            expect_qk_norm,
             max_cached_layers: capped_cache,
             layer_cache: HashMap::with_capacity(capped_cache),
             lru_order: VecDeque::with_capacity(capped_cache),
@@ -313,6 +336,7 @@ impl StreamingModel {
             idx,
             &self.device,
             self.expect_qkv_bias,
+            self.expect_qk_norm,
             self.rms_norm_eps,
         )?;
         self.insert_layer(idx, layer);
@@ -356,6 +380,7 @@ impl StreamingModel {
                 let device_ref = &self.device;
                 let layer_ref = &self.layer_cache[&layer_idx];
                 let expect_bias = self.expect_qkv_bias;
+                let expect_qk_norm = self.expect_qk_norm;
                 let eps = self.rms_norm_eps;
                 let n_head = self.n_head;
                 let n_kv_head = self.n_kv_head;
@@ -375,6 +400,7 @@ impl StreamingModel {
                             next_idx,
                             device_ref,
                             expect_bias,
+                            expect_qk_norm,
                             eps,
                         )
                     });
@@ -450,7 +476,7 @@ fn forward_single_layer(
 ) -> candle_core::Result<Tensor> {
     let residual = h;
     let xn = layer.attn_norm.forward(h)?;
-    let n_embd = xn.dim(2)?;
+    let q_dim = n_head * head_dim;
 
     let mut q = layer.attn_q.forward(&xn)?;
     let mut k = layer.attn_k.forward(&xn)?;
@@ -466,14 +492,21 @@ fn forward_single_layer(
         v = v.broadcast_add(bv)?;
     }
 
-    let q = q
-        .reshape((b_sz, seq_len, n_head, head_dim))?
-        .transpose(1, 2)?
-        .contiguous()?;
-    let k = k
-        .reshape((b_sz, seq_len, n_kv_head, head_dim))?
-        .transpose(1, 2)?
-        .contiguous()?;
+    let q = q.reshape((b_sz, seq_len, n_head, head_dim))?;
+    let q = if let Some(qn) = &layer.attn_q_norm {
+        qn.forward(&q)?
+    } else {
+        q
+    };
+    let q = q.transpose(1, 2)?.contiguous()?;
+
+    let k = k.reshape((b_sz, seq_len, n_kv_head, head_dim))?;
+    let k = if let Some(kn) = &layer.attn_k_norm {
+        kn.forward(&k)?
+    } else {
+        k
+    };
+    let k = k.transpose(1, 2)?.contiguous()?;
     let v = v
         .reshape((b_sz, seq_len, n_kv_head, head_dim))?
         .transpose(1, 2)?
@@ -517,7 +550,7 @@ fn forward_single_layer(
     let y = att
         .matmul(&v.contiguous()?)?
         .transpose(1, 2)?
-        .reshape(&[b_sz, seq_len, n_embd])?;
+        .reshape(&[b_sz, seq_len, q_dim])?;
     let attn_out = layer.attn_o.forward(&y)?;
     let h_attn = (attn_out + residual)?;
 

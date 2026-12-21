@@ -31,9 +31,9 @@
 - **Layer-by-Layer Disk Streaming (`--streaming`):** Run models larger than RAM (AirLLM-style) by pinning quantized embeddings/norm/head and caching only `N` transformer layers in RAM with **scoped background disk prefetch**.
 - **Multi-Turn KV-Cache Continuation (`ChatKvState`):** Appends only new user turn tokens on follow-up turns — **6× faster Turn-2 prefill** on `qwen2.5:0.5b` (`1,819.7 ms` → `307.2 ms`).
 - **Live Memory Planner (`bluekee doctor`):** Reads `/proc/meminfo` and GGUF metadata to auto-tune `num_ctx`/`prefill_chunk` and switch automatically from `FullRam` to `Streaming` before OOMing.
-- **Broad Architecture Dispatch:** `llama` (and `mistral`/`smollm`/`smollm2`/`tinyllama`), `qwen2`, `qwen3`, `qwen3moe` (`GGUFQWenMoE`), `phi3`, and `gemma`/`gemma2`/`gemma3`.
-- **Drop-In Ollama & OpenAI APIs:** `/api/*` and `/v1/*` HTTP endpoints, Modelfile support (`FROM`, `SYSTEM`, `TEMPLATE`, `PARAMETER`, `MESSAGE`, `LICENSE`), structured JSON mode, `<think>...</think>` extraction, tool-call parsing, and lazy quantized embeddings.
-- **Zero-Duplication Ollama Reuse:** Reads `$OLLAMA_MODELS`, `~/.ollama/models`, `~/snap/ollama/common/.ollama/models`, and `/usr/share/ollama/.ollama/models` read-only.
+- **Broad Architecture Dispatch:** `llama` (and `mistral`/`smollm`/`smollm2`/`tinyllama`), `qwen2`, `qwen3` (including `quant-embd` & streaming QK-Norm), `qwen3moe` (`GGUFQWenMoE`), `phi3`, and `gemma`/`gemma2`/`gemma3`.
+- **Drop-In Ollama & OpenAI APIs:** `/api/*` and `/v1/*` HTTP endpoints, real-time streaming `<think>` and `<tool_call>` separation, Modelfile support, structured JSON mode, and lazy quantized embeddings.
+- **Zero-Duplication Ollama Reuse:** Reads `$OLLAMA_MODELS`, `~/.ollama/models`, `~/snap/ollama/common/.ollama/models`, `/var/snap/ollama/common/models`, and `/usr/share/ollama/.ollama/models` read-only.
 
 ---
 
@@ -65,7 +65,7 @@ Measured on an **AMD Ryzen 5 5500U** (6 physical cores / 12 threads, CPU-only, 1
 | Turn 2 warm KV prefill | **`409.4 ms`** | **`412.4 ms`** *(~tied)* | — |
 | Loaded / Peak RSS | `2.02 GB` | `3.74 GB` *(`run`, `MALLOC_ARENA_MAX=2`)* | **`1.24 GB`** *(38% lower)* |
 
-*\*`quant-embd` keeps `token_embd.weight` quantized and shares tied `Arc<QTensor>` weights (default for `qwen2`/`llama`). On `qwen2.5:0.5b`: **`35.7 tok/s`** decode, **`575 ms`** load, **`566.8 MB` Peak RSS**. On `llama3.2:1b`: **`17.5 tok/s`** decode (or **`1.04 GB` RSS** streaming 4/16).*
+*\*`quant-embd` keeps `token_embd.weight` quantized and shares tied `Arc<QTensor>` weights (default for `qwen2`/`qwen3`/`llama`). Also live-tested: `qwen2.5:0.5b` (**`35.7 tok/s`**, `575 ms` load, `566.8 MB` RSS), `qwen3:0.6b` (**`25.5 tok/s`**, `715 ms` load, `440 MB` streaming 4/28), `llama3.2:1b` (**`17.5 tok/s`**, `1.04 GB` streaming 4/16), `qwen2.5-coder:1.5b` (**`703 ms`** API load vs Ollama's `2,312 ms`, **`232.9 ms`** warm Turn-2 prefill), and `gemma3:1b` (**`16.2 tok/s`**).*
 
 ---
 

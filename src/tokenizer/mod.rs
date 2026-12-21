@@ -377,12 +377,20 @@ impl GgufTokenizer {
     }
 
     pub fn decode_token_bytes(&self, token_id: u32) -> Vec<u8> {
-        if self.special_id_set.contains(&token_id) || self.eos_ids.contains(&token_id) {
-            return Vec::new();
-        }
         let Some(tok) = self.tokens.get(token_id as usize) else {
             return Vec::new();
         };
+        // Preserve structural reasoning & tool-call markers so streaming splitters
+        // and extractors can separate them cleanly even when flagged as special tokens.
+        if matches!(
+            tok.as_str(),
+            "<think>" | "</think>" | "<tool_call>" | "</tool_call>"
+        ) {
+            return tok.as_bytes().to_vec();
+        }
+        if self.special_id_set.contains(&token_id) || self.eos_ids.contains(&token_id) {
+            return Vec::new();
+        }
 
         match self.model_kind {
             TokModel::SentencePiece => {

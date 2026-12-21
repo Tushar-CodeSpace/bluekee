@@ -66,6 +66,12 @@ impl ModelBackend {
         }
     }
 
+    pub(crate) fn supports_incremental_prefill(&self) -> bool {
+        // Candle 0.11.1's quantized_gemma3 hits a mask dtype mismatch (F32 vs U32) on
+        // multi-token prefills when index_pos > 0, so always reset and prefill from 0.
+        !matches!(self, Self::Gemma3(_))
+    }
+
     pub(crate) fn forward(&mut self, x: &Tensor, index_pos: usize) -> candle_core::Result<Tensor> {
         match self {
             Self::Llama(m) => m.forward(x, index_pos),

@@ -102,9 +102,15 @@ impl EngineManager {
                     .filter(|(_, m)| m.expires_at.is_some_and(|dl| now >= dl))
                     .map(|(k, _)| k.clone())
                     .collect();
+                let mut dropped = false;
                 for key in expired {
                     tracing::info!(model = %key, "unloading expired model");
                     map.remove(&key);
+                    dropped = true;
+                }
+                drop(map);
+                if dropped {
+                    trim_freed_heap();
                 }
             }
         });
@@ -124,8 +130,13 @@ impl EngineManager {
 
     pub async fn unload(&self, name: &str) -> Result<bool> {
         let resolved = self.store.resolve(name)?;
-        let mut map = self.loaded.write().await;
-        let removed = map.remove(&resolved.name).is_some();
+        let removed = {
+            let mut map = self.loaded.write().await;
+            map.remove(&resolved.name).is_some()
+        };
+        if removed {
+            trim_freed_heap();
+        }
         Ok(removed)
     }
 
@@ -150,6 +161,7 @@ impl EngineManager {
 
             // Evict least-recently-used models before loading a new one so low-RAM laptops don't swap.
             let max_loaded = cfg.max_loaded_models.max(1);
+            let mut evicted = false;
             while map.len() >= max_loaded {
                 let lru_key = map
                     .iter()
@@ -158,9 +170,14 @@ impl EngineManager {
                 if let Some(key) = lru_key {
                     tracing::info!(model = %key, "evicting LRU model to keep RAM free");
                     map.remove(&key);
+                    evicted = true;
                 } else {
                     break;
                 }
+            }
+            drop(map);
+            if evicted {
+                trim_freed_heap();
             }
         }
 
@@ -394,5 +411,13 @@ fn compute_expiry(keep_alive: Option<Duration>) -> (Option<Instant>, DateTime<Ut
             let far = Utc::now() + chrono::Duration::days(365 * 10);
             (None, far)
         }
+    }
+}
+
+/// Ask glibc to return freed model-weight heap pages back to the OS immediately.
+fn trim_freed_heap() {
+    #[cfg(all(unix, target_env = "gnu"))]
+    unsafe {
+        libc::malloc_trim(0);
     }
 }

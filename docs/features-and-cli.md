@@ -18,7 +18,7 @@
   - UTF-8-safe streaming (`IncrementalDecoder`) and zero-lag stop-prefix lookahead buffering
 
 ### 2. CPU-First & Big-Model Features
-- **Resident `quant-embd` Mode**: Default for `qwen2` and `llama` models that fit in RAM — shares a single `Arc<QTensor>` for tied embeddings, skips LRU overhead when all layers are pinned, clamps default `ctx` (`2048` on ≤12 GB RAM / `4096` otherwise), and sets `MALLOC_ARENA_MAX=2` to reduce glibc arena overhead.
+- **Resident `quant-embd` Mode**: Default for `qwen2`, `qwen3`, and `llama` models that fit in RAM — shares a single `Arc<QTensor>` for tied embeddings, skips LRU overhead when all layers are pinned, clamps default `ctx` (`2048` on ≤12 GB RAM / `4096` otherwise), accounts for Candle's lazy `repacked_qs` overhead (~1.9×), tunes glibc arenas early via `mallopt(M_ARENA_MAX, 2)`, and calls `malloc_trim(0)` on unload/eviction.
 - **Native SIMD**: `.cargo/config.toml` builds with `-C target-cpu=native` + fat LTO (`codegen-units = 1`, `panic = "abort"`).
 - **Physical-Core Auto-Tuning**: Sets `RAYON_NUM_THREADS` and `CANDLE_NUM_THREADS` to physical CPU cores to prevent SMT thrashing.
 - **Multi-Turn KV-Cache Continuation (`ChatKvState`)**: Appends only new user turn tokens on follow-up turns (6× faster Turn 2 prefill on `qwen2.5:0.5b`).
@@ -34,7 +34,7 @@
 - **Modelfile Support**: `FROM`, `SYSTEM`, `TEMPLATE`, `PARAMETER`, `MESSAGE`, `LICENSE` (with `ADAPTER` warning).
 - **Local GGUF Import & Zero-Copy Aliasing**: `bluekee import` (reference in place or `--copy`) and `bluekee cp` (alias manifest without duplicating weights).
 - **Ollama & OpenAI HTTP APIs**: Full drop-in `/api/*` and `/v1/*` endpoints (including headerless `curl -d` compatibility), JSON mode with `sanitize_json_output()` cleanup on non-streaming responses, `<think>...</think>` separation, tool-call extraction, and `tokenize`/`detokenize`.
-- **Live-Tested Model Families**: End-to-end verified on `qwen2.5:0.5b`, `qwen2.5:3b`, and `llama3.2:1b` in both Full-RAM (`quant-embd`) and Streaming modes (`qwen3`, `qwen3moe`, `phi3`, and `gemma3` dispatch cleanly; more live GGUF tests planned).
+- **Live-Tested Model Families**: End-to-end verified on `qwen2.5:0.5b`, `qwen2.5-coder:1.5b`, `qwen2.5:3b`, `qwen3:0.6b` (including streaming `<think>` & `quant-embd`/streaming QK-Norm), `llama3.2:1b`, and `gemma3:1b` (`phi3` and `qwen3moe` dispatch cleanly; more live GGUF tests planned).
 - **Clean Piping**: All logs route to `stderr`, keeping piped `stdout` clean and handling broken pipes gracefully.
 
 ---

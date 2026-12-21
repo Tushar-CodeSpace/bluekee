@@ -1,6 +1,6 @@
 [package]
 name = "bluekee"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 description = "A pure-Rust local LLM runtime and Ollama drop-in replacement powered by Candle"
 license = "MIT OR Apache-2.0"

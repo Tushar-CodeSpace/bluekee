@@ -13,8 +13,9 @@ use crate::api::{AppState, parse_keep_alive_json};
 use crate::engine::GenerationEvent;
 use crate::error::{BluekeeError, Result};
 use crate::structured::{
-    ParsedToolCall, extract_thinking, extract_tool_calls, json_format_instruction,
-    sanitize_json_output, tools_system_instruction,
+    ParsedToolCall, StreamSegment, ThinkingStreamSplitter, ToolCallStreamBuffer, ToolStreamEvent,
+    extract_thinking, extract_tool_calls, json_format_instruction, sanitize_json_output,
+    tools_system_instruction,
 };
 use crate::tokenizer::ChatMessage;
 
@@ -243,50 +244,139 @@ pub async fn chat(State(state): State<AppState>, Json(req): Json<ChatRequest>) -
     let model_name = info.name;
     let (out_tx, out_rx) = mpsc::channel::<std::result::Result<String, Infallible>>(64);
     tokio::spawn(async move {
+        let mut think_splitter = think_enabled.then(ThinkingStreamSplitter::new);
+        let mut tool_buf = has_tools.then(ToolCallStreamBuffer::new);
+
+        let build_chunk = |model_name: &str,
+                           content: String,
+                           thinking: Option<String>,
+                           tool_calls: Option<Vec<OllamaToolCall>>| {
+            serde_json::to_string(&ChatResponse {
+                model: model_name.to_string(),
+                created_at: Utc::now(),
+                message: OllamaChatMessage {
+                    role: "assistant".into(),
+                    content,
+                    thinking,
+                    tool_calls,
+                },
+                done: false,
+                done_reason: None,
+                total_duration: None,
+                load_duration: None,
+                prompt_eval_count: None,
+                prompt_eval_duration: None,
+                eval_count: None,
+                eval_duration: None,
+            })
+        };
+
+        let mut emit_segment = async |seg: StreamSegment| -> bool {
+            match seg {
+                StreamSegment::Thinking(t) => {
+                    if let Ok(line) = build_chunk(&model_name, String::new(), Some(t), None) {
+                        return out_tx.send(Ok(format!("{line}\n"))).await.is_ok();
+                    }
+                }
+                StreamSegment::Content(c) => {
+                    let events = if let Some(ref mut tb) = tool_buf {
+                        tb.push(&c)
+                    } else {
+                        vec![ToolStreamEvent::Content(c)]
+                    };
+                    for te in events {
+                        let line = match te {
+                            ToolStreamEvent::Content(txt) => {
+                                build_chunk(&model_name, txt, None, None)
+                            }
+                            ToolStreamEvent::ToolCall(tc) => build_chunk(
+                                &model_name,
+                                String::new(),
+                                None,
+                                Some(vec![OllamaToolCall::from(tc)]),
+                            ),
+                        };
+                        if let Ok(l) = line
+                            && out_tx.send(Ok(format!("{l}\n"))).await.is_err()
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        };
+
         while let Some(ev) = rx.recv().await {
-            let line = match ev {
-                GenerationEvent::Token(tok) => serde_json::to_string(&ChatResponse {
-                    model: model_name.clone(),
-                    created_at: Utc::now(),
-                    message: OllamaChatMessage {
-                        role: "assistant".into(),
-                        content: tok,
-                        thinking: None,
-                        tool_calls: None,
-                    },
-                    done: false,
-                    done_reason: None,
-                    total_duration: None,
-                    load_duration: None,
-                    prompt_eval_count: None,
-                    prompt_eval_duration: None,
-                    eval_count: None,
-                    eval_duration: None,
-                }),
-                GenerationEvent::Done(st) => serde_json::to_string(&ChatResponse {
-                    model: model_name.clone(),
-                    created_at: Utc::now(),
-                    message: OllamaChatMessage {
-                        role: "assistant".into(),
-                        content: String::new(),
-                        thinking: None,
-                        tool_calls: None,
-                    },
-                    done: true,
-                    done_reason: Some(st.done_reason),
-                    total_duration: Some(st.total_duration_ns),
-                    load_duration: Some(st.load_duration_ns),
-                    prompt_eval_count: Some(st.prompt_eval_count),
-                    prompt_eval_duration: Some(st.prompt_eval_duration_ns),
-                    eval_count: Some(st.eval_count),
-                    eval_duration: Some(st.eval_duration_ns),
-                }),
-                GenerationEvent::Error(e) => Ok(serde_json::json!({ "error": e }).to_string()),
-            };
-            if let Ok(json_line) = line
-                && out_tx.send(Ok(format!("{json_line}\n"))).await.is_err()
-            {
-                break;
+            match ev {
+                GenerationEvent::Token(tok) => {
+                    let segs = if let Some(ref mut sp) = think_splitter {
+                        sp.push(&tok)
+                    } else {
+                        vec![StreamSegment::Content(tok)]
+                    };
+                    for seg in segs {
+                        if !emit_segment(seg).await {
+                            return;
+                        }
+                    }
+                }
+                GenerationEvent::Done(st) => {
+                    if let Some(ref mut sp) = think_splitter {
+                        for seg in sp.finish() {
+                            if !emit_segment(seg).await {
+                                return;
+                            }
+                        }
+                    }
+                    if let Some(ref mut tb) = tool_buf {
+                        for te in tb.finish() {
+                            let line = match te {
+                                ToolStreamEvent::Content(txt) => {
+                                    build_chunk(&model_name, txt, None, None)
+                                }
+                                ToolStreamEvent::ToolCall(tc) => build_chunk(
+                                    &model_name,
+                                    String::new(),
+                                    None,
+                                    Some(vec![OllamaToolCall::from(tc)]),
+                                ),
+                            };
+                            if let Ok(l) = line
+                                && out_tx.send(Ok(format!("{l}\n"))).await.is_err()
+                            {
+                                return;
+                            }
+                        }
+                    }
+                    let line = serde_json::to_string(&ChatResponse {
+                        model: model_name.clone(),
+                        created_at: Utc::now(),
+                        message: OllamaChatMessage {
+                            role: "assistant".into(),
+                            content: String::new(),
+                            thinking: None,
+                            tool_calls: None,
+                        },
+                        done: true,
+                        done_reason: Some(st.done_reason),
+                        total_duration: Some(st.total_duration_ns),
+                        load_duration: Some(st.load_duration_ns),
+                        prompt_eval_count: Some(st.prompt_eval_count),
+                        prompt_eval_duration: Some(st.prompt_eval_duration_ns),
+                        eval_count: Some(st.eval_count),
+                        eval_duration: Some(st.eval_duration_ns),
+                    });
+                    if let Ok(json_line) = line {
+                        let _ = out_tx.send(Ok(format!("{json_line}\n"))).await;
+                    }
+                    break;
+                }
+                GenerationEvent::Error(e) => {
+                    let json_line = serde_json::json!({ "error": e }).to_string();
+                    let _ = out_tx.send(Ok(format!("{json_line}\n"))).await;
+                    break;
+                }
             }
         }
     });

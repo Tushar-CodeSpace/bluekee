@@ -17,9 +17,18 @@ jobs:
           - runner: ubuntu-24.04
             arch: amd64
             target: x86_64-unknown-linux-gnu
+            rustflags: ""
+            build_deb: "true"
+          - runner: ubuntu-24.04
+            arch: amd64-v3
+            target: x86_64-unknown-linux-gnu
+            rustflags: "-Ctarget-cpu=x86-64-v3"
+            build_deb: "false"
           - runner: ubuntu-24.04-arm
             arch: arm64
             target: aarch64-unknown-linux-gnu
+            rustflags: ""
+            build_deb: "true"
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -30,16 +39,18 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Build portable release binary
+      - name: Build release binary
         env:
-          CARGO_ENCODED_RUSTFLAGS: ""
+          CARGO_ENCODED_RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Build .deb and tarball
         run: |
           mkdir -p dist
-          chmod +x scripts/build-deb.sh
-          ./scripts/build-deb.sh "${GITHUB_REF_NAME}" "${{ matrix.arch }}" "target/${{ matrix.target }}/release/bluekee" dist
+          if [ "${{ matrix.build_deb }}" = "true" ]; then
+            chmod +x scripts/build-deb.sh
+            ./scripts/build-deb.sh "${GITHUB_REF_NAME}" "${{ matrix.arch }}" "target/${{ matrix.target }}/release/bluekee" dist
+          fi
           tar -C "target/${{ matrix.target }}/release" -czf "dist/bluekee_${GITHUB_REF_NAME#v}_linux_${{ matrix.arch }}.tar.gz" bluekee
 
       - name: Upload build artifacts

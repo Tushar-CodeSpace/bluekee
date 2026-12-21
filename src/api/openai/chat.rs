@@ -15,8 +15,8 @@ use crate::api::AppState;
 use crate::engine::{GenerationEvent, GenerationParams};
 use crate::error::{BluekeeError, Result};
 use crate::structured::{
-    extract_thinking, extract_tool_calls, json_format_instruction, sanitize_json_output,
-    tools_system_instruction,
+    StreamSegment, ThinkingStreamSplitter, ToolCallStreamBuffer, ToolStreamEvent, extract_thinking,
+    extract_tool_calls, json_format_instruction, sanitize_json_output, tools_system_instruction,
 };
 use crate::tokenizer::ChatMessage;
 
@@ -134,11 +134,24 @@ struct ChunkChoice {
 }
 
 #[derive(Debug, Serialize)]
+struct OpenAiChunkToolCall {
+    index: usize,
+    id: String,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    function: OpenAiToolCallFunction,
+}
+
+#[derive(Debug, Serialize)]
 struct ChunkDelta {
     #[serde(skip_serializing_if = "Option::is_none")]
     role: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_calls: Option<Vec<OpenAiChunkToolCall>>,
 }
 
 pub async fn chat_completions(
@@ -308,6 +321,8 @@ pub async fn chat_completions(
                 delta: ChunkDelta {
                     role: Some("assistant"),
                     content: Some(String::new()),
+                    reasoning_content: None,
+                    tool_calls: None,
                 },
                 finish_reason: None,
             }],
@@ -317,54 +332,139 @@ pub async fn chat_completions(
             let _ = tx.send(Ok(Event::default().data(json))).await;
         }
 
+        let mut think_splitter = ThinkingStreamSplitter::new();
+        let mut tool_buf = has_tools.then(ToolCallStreamBuffer::new);
+        let mut tool_idx = 0usize;
+        let mut emitted_tool_call = false;
+
+        let send_delta = async |delta: ChunkDelta, finish_reason: Option<String>| -> bool {
+            let chunk = ChatCompletionChunk {
+                id: completion_id.clone(),
+                object: "chat.completion.chunk",
+                created,
+                model: model_name.clone(),
+                choices: vec![ChunkChoice {
+                    index: 0,
+                    delta,
+                    finish_reason,
+                }],
+                usage: None,
+            };
+            if let Ok(json) = serde_json::to_string(&chunk) {
+                return tx.send(Ok(Event::default().data(json))).await.is_ok();
+            }
+            true
+        };
+
+        let mut emit_tool_event = async |te: ToolStreamEvent| -> bool {
+            match te {
+                ToolStreamEvent::Content(txt) => {
+                    send_delta(
+                        ChunkDelta {
+                            role: None,
+                            content: Some(txt),
+                            reasoning_content: None,
+                            tool_calls: None,
+                        },
+                        None,
+                    )
+                    .await
+                }
+                ToolStreamEvent::ToolCall(tc) => {
+                    emitted_tool_call = true;
+                    let idx = tool_idx;
+                    tool_idx += 1;
+                    send_delta(
+                        ChunkDelta {
+                            role: None,
+                            content: None,
+                            reasoning_content: None,
+                            tool_calls: Some(vec![OpenAiChunkToolCall {
+                                index: idx,
+                                id: tc.id,
+                                kind: "function",
+                                function: OpenAiToolCallFunction {
+                                    name: tc.name,
+                                    arguments: tc.arguments.to_string(),
+                                },
+                            }]),
+                        },
+                        None,
+                    )
+                    .await
+                }
+            }
+        };
+
+        let mut emit_segment = async |seg: StreamSegment| -> bool {
+            match seg {
+                StreamSegment::Thinking(t) => {
+                    send_delta(
+                        ChunkDelta {
+                            role: None,
+                            content: None,
+                            reasoning_content: Some(t),
+                            tool_calls: None,
+                        },
+                        None,
+                    )
+                    .await
+                }
+                StreamSegment::Content(c) => {
+                    let events = if let Some(ref mut tb) = tool_buf {
+                        tb.push(&c)
+                    } else {
+                        vec![ToolStreamEvent::Content(c)]
+                    };
+                    for te in events {
+                        if !emit_tool_event(te).await {
+                            return false;
+                        }
+                    }
+                    true
+                }
+            }
+        };
+
         while let Some(ev) = rx.recv().await {
             match ev {
                 GenerationEvent::Token(tok) => {
-                    let chunk = ChatCompletionChunk {
-                        id: completion_id.clone(),
-                        object: "chat.completion.chunk",
-                        created,
-                        model: model_name.clone(),
-                        choices: vec![ChunkChoice {
-                            index: 0,
-                            delta: ChunkDelta {
-                                role: None,
-                                content: Some(tok),
-                            },
-                            finish_reason: None,
-                        }],
-                        usage: None,
-                    };
-                    if let Ok(json) = serde_json::to_string(&chunk)
-                        && tx.send(Ok(Event::default().data(json))).await.is_err()
-                    {
-                        return;
+                    for seg in think_splitter.push(&tok) {
+                        if !emit_segment(seg).await {
+                            return;
+                        }
                     }
                 }
                 GenerationEvent::Done(st) => {
-                    let reason = if st.done_reason == "stop" {
+                    for seg in think_splitter.finish() {
+                        if !emit_segment(seg).await {
+                            return;
+                        }
+                    }
+                    if let Some(ref mut tb) = tool_buf {
+                        for te in tb.finish() {
+                            if !emit_tool_event(te).await {
+                                return;
+                            }
+                        }
+                    }
+                    let reason = if emitted_tool_call {
+                        "tool_calls"
+                    } else if st.done_reason == "stop" {
                         "stop"
                     } else {
                         "length"
                     };
-                    let chunk = ChatCompletionChunk {
-                        id: completion_id.clone(),
-                        object: "chat.completion.chunk",
-                        created,
-                        model: model_name.clone(),
-                        choices: vec![ChunkChoice {
-                            index: 0,
-                            delta: ChunkDelta {
-                                role: None,
-                                content: None,
-                            },
-                            finish_reason: Some(reason.into()),
-                        }],
-                        usage: None,
-                    };
-                    if let Ok(json) = serde_json::to_string(&chunk) {
-                        let _ = tx.send(Ok(Event::default().data(json))).await;
-                    }
+                    let _ = send_delta(
+                        ChunkDelta {
+                            role: None,
+                            content: None,
+                            reasoning_content: None,
+                            tool_calls: None,
+                        },
+                        Some(reason.into()),
+                    )
+                    .await;
                     if include_usage {
                         let usage_chunk = ChatCompletionChunk {
                             id: completion_id.clone(),

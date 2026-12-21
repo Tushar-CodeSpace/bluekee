@@ -345,7 +345,8 @@ impl LoadedModel {
 
         // Check if we can reuse the existing KV cache as an exact prefix of this prompt.
         let prompt_start = Instant::now();
-        let (mut logits, kv_reused_tokens) = if !self.kv_tokens.is_empty()
+        let (mut logits, kv_reused_tokens) = if self.backend.supports_incremental_prefill()
+            && !self.kv_tokens.is_empty()
             && prompt_slice.len() >= self.kv_tokens.len()
             && prompt_slice.starts_with(&self.kv_tokens)
         {

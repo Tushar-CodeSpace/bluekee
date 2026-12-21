@@ -125,14 +125,17 @@ impl ModelMemoryProfile {
     pub fn supports_streaming(&self) -> bool {
         matches!(
             self.architecture.as_str(),
-            "llama" | "mistral" | "smollm" | "smollm2" | "tinyllama" | "qwen2"
+            "llama" | "mistral" | "smollm" | "smollm2" | "tinyllama" | "qwen2" | "qwen3"
         )
     }
 
     pub fn estimate_total_full_ram(&self, ctx: usize) -> u64 {
+        // Candle 0.11.1 lazily caches repacked SIMD tensors inside QTensor::repacked_qs
+        // on first forward(), roughly 1.9x raw Q4_K/Q6_K weight bytes in resident RAM.
+        let weights = repacked_weight_bytes(self.file_bytes);
         let kv = self.kv_bytes_per_token.saturating_mul(ctx as u64);
         let scratch = 256 * MIB;
-        self.file_bytes.saturating_add(kv).saturating_add(scratch)
+        weights.saturating_add(kv).saturating_add(scratch)
     }
 }
 
@@ -221,14 +224,29 @@ pub fn plan_model_load(
     }
 
     // 2. Check if full model fits with a smaller, auto-tuned KV-cache context window.
-    if profile.file_bytes + scratch + profile.kv_bytes_per_token * MIN_KV_CTX as u64 <= budget {
-        let kv_budget = budget.saturating_sub(profile.file_bytes + scratch);
+    let repacked_weights = repacked_weight_bytes(profile.file_bytes);
+    if repacked_weights + scratch + profile.kv_bytes_per_token * MIN_KV_CTX as u64 <= budget {
+        let kv_budget = budget.saturating_sub(repacked_weights + scratch);
         let tuned_ctx = fit_ctx(profile, kv_budget, target_ctx);
         let chunk = if tuned_ctx <= 1024 {
             requested_chunk.clamp(16, 64)
         } else {
             requested_chunk
         };
+        if profile.supports_streaming() {
+            return LoadPlan {
+                mode: ExecutionMode::Streaming {
+                    cache_layers: profile.block_count,
+                },
+                ctx: tuned_ctx,
+                prefill_chunk: chunk,
+                reason: format!(
+                    "resident quant-embd ({}/{}, auto-tuned ctx {target_ctx} -> {tuned_ctx})",
+                    profile.block_count, profile.block_count
+                ),
+                estimated_ram_bytes: profile.estimate_total_full_ram(tuned_ctx),
+            };
+        }
         return LoadPlan {
             mode: ExecutionMode::FullRam,
             ctx: tuned_ctx,
@@ -275,13 +293,18 @@ pub fn plan_model_load(
     }
 }
 
+// Empirical multiplier for Candle 0.11.1's lazy QTensor::repacked_qs SIMD GEMV cache.
+const CANDLE_REPACKED_OVERHEAD_NUM: u64 = 19;
+const CANDLE_REPACKED_OVERHEAD_DEN: u64 = 10;
+
+fn repacked_weight_bytes(raw_bytes: u64) -> u64 {
+    raw_bytes.saturating_mul(CANDLE_REPACKED_OVERHEAD_NUM) / CANDLE_REPACKED_OVERHEAD_DEN
+}
+
 fn pinned_streaming_bytes(profile: &ModelMemoryProfile, cache_layers: usize) -> u64 {
-    let pinned_emb_head = (profile.file_bytes as f64 * 0.15) as u64;
-    pinned_emb_head.saturating_add(
-        profile
-            .approx_layer_bytes
-            .saturating_mul(cache_layers as u64),
-    )
+    let pinned_emb_head = repacked_weight_bytes((profile.file_bytes as f64 * 0.15) as u64);
+    let layer_bytes = repacked_weight_bytes(profile.approx_layer_bytes);
+    pinned_emb_head.saturating_add(layer_bytes.saturating_mul(cache_layers as u64))
 }
 
 fn compute_cache_layers(
@@ -293,11 +316,12 @@ fn compute_cache_layers(
     if let Some(n) = override_n {
         return n.clamp(1, profile.block_count);
     }
-    let pinned_emb_head = (profile.file_bytes as f64 * 0.15) as u64;
+    let pinned_emb_head = repacked_weight_bytes((profile.file_bytes as f64 * 0.15) as u64);
     let kv = profile.kv_bytes_per_token * ctx as u64;
     let scratch = 256 * MIB;
     let avail_for_layers = budget.saturating_sub(pinned_emb_head + kv + scratch);
-    let fit = (avail_for_layers / profile.approx_layer_bytes.max(1)) as usize;
+    let layer_bytes = repacked_weight_bytes(profile.approx_layer_bytes).max(1);
+    let fit = (avail_for_layers / layer_bytes) as usize;
     fit.clamp(1, profile.block_count)
 }
 
@@ -372,5 +396,36 @@ mod tests {
             plan.mode,
             ExecutionMode::Streaming { cache_layers: 2 }
         ));
+    }
+
+    #[test]
+    fn estimates_repacked_weight_overhead_for_3b_model() {
+        let mem = SystemMemory {
+            total_bytes: 10 * 1024 * MIB,
+            available_bytes: 3500 * MIB,
+            swap_total_bytes: 0,
+            swap_free_bytes: 0,
+        };
+        // qwen2.5:3b Q4_K_M is ~1.8 GB on disk, ~3.7-4.0 GB resident after repacked_qs.
+        let p = ModelMemoryProfile {
+            file_bytes: (1.8 * 1024.0 * 1024.0 * 1024.0) as u64,
+            architecture: "qwen3".into(),
+            block_count: 36,
+            kv_bytes_per_token: 36 * 1024,
+            approx_layer_bytes: ((1.8 * 0.85 * 1024.0 * 1024.0 * 1024.0) / 36.0) as u64,
+        };
+        assert!(p.supports_streaming());
+        let est_gb = p.estimate_total_full_ram(2048) as f64 / (1024.0 * 1024.0 * 1024.0);
+        assert!(
+            (3.5..=4.2).contains(&est_gb),
+            "unexpected est_gb={est_gb:.2}"
+        );
+        let plan = plan_model_load(&p, mem, 2048, 128, false, None);
+        match plan.mode {
+            ExecutionMode::Streaming { cache_layers } => {
+                assert!(cache_layers < 36, "should stream instead of full-ram");
+            }
+            ExecutionMode::FullRam => panic!("expected streaming on 3.5 GiB available RAM"),
+        }
     }
 }

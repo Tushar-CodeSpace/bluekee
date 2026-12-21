@@ -29,10 +29,11 @@ pub fn execute(store: &ModelStore, config: &Config) -> Result<()> {
         );
     }
 
-    let approx_max_q4_b = (mem.budget_bytes() as f64 / (0.62 * 1024.0 * 1024.0 * 1024.0)).max(0.1);
+    // Accounts for Candle's ~1.9x resident weight footprint (~1.18 GB per 1B Q4_K_M params).
+    let approx_max_q4_b = (mem.budget_bytes() as f64 / (1.18 * 1024.0 * 1024.0 * 1024.0)).max(0.1);
     println!("  max comfortable Q4_K_M model (full RAM): ~{approx_max_q4_b:.1}B params");
     println!(
-        "  larger models:   auto-switch to layer-by-layer streaming (llama/qwen2) or MoE (qwen3moe)"
+        "  larger models:   auto-switch to layer-by-layer streaming (llama/qwen2/qwen3) or MoE (qwen3moe)"
     );
 
     let models = store.list_models()?;

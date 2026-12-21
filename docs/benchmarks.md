@@ -68,6 +68,42 @@ Same options: `temperature: 0`, `repeat_penalty: 1.0`, `num_ctx: 2048`.
 - **Raw CPU decode & cold prefill on 3B+**: Ollama (`llama.cpp`) is **~1.42× faster** at decode (`12.1` vs `8.5 tok/s`) and **~5× faster** at cold prefill (`51.9` vs `10.3 tok/s`) thanks to `llama.cpp`'s mature AVX2/C++ `Q4_K_M` kernels.
 - **Full-RAM RSS on 3B+**: Candle `0.11.1` lazily caches a repacked weight copy inside `QTensor::repacked_qs` on first `forward()`, bringing `qwen2.5:3b` resident RSS to `3.74 GB` (vs Ollama's `2.02 GB`). Use `--streaming --streaming-layers N` when RAM is tight.
 
+## HTTP API Head-to-Head (`POST /api/chat`, `bluekee` vs Ollama `0.40.21`)
+
+Measured over live HTTP (`bluekee serve` on `127.0.0.1:11435` vs Ollama on `127.0.0.1:11434`, no `MALLOC_ARENA_MAX` or `OLLAMA_MODELS` env overrides) with `temperature: 0`, `repeat_penalty: 1.0`, `num_ctx: 2048`, `num_predict: 48`.
+
+### `qwen2.5-coder:1.5b` (`Q4_K_M`, auto-reused from `/var/snap/ollama/common/models`)
+
+| Metric | Ollama `0.40.21` | `bluekee 0.2.0` (`quant-embd` 28/28) |
+| --- | --- | --- |
+| Idle server RSS | `21.9 MB` | **`17.8 MB`** *(~tied / lower)* |
+| Cold load time | `2,311.9 ms` | **`703.3 ms`** *(3.3× faster)* |
+| Turn 1 prefill (46 tok) | **`80.5 tok/s`** (`571.8 ms`) | `20.6 tok/s` (`2,238.4 ms`) |
+| Turn 1 decode (48 tok) | **`22.2 tok/s`** | `13.3 tok/s` |
+| Turn 1 total server ms | **`5,052.4 ms`** | `5,843.3 ms` |
+| Turn 2 warm KV prefill | **`214.6 ms`** (`526.6 tok/s`) | **`232.9 ms`** (`480.8 tok/s`, *~tied*) |
+| Warm streaming TTFB | **`226.4 ms`** | `542.3 ms` |
+| Loaded RSS | **`1.07 GB`** (`1,098.7 MB`) | `2.03 GB` (`2,083.3 MB`) |
+
+> Note: After unloading `qwen2.5-coder:1.5b` (`keep_alive: 0`), `libc::malloc_trim(0)` dropped `bluekee`'s RSS from **`1,467.7 MB` → `43.6 MB`** (returning ~1.42 GB to the OS immediately). On `qwen2.5:3b` over API with only `3.6 GiB` `MemAvailable`, `bluekee` automatically switched to `streaming (22/36)` (`795.1 ms` cold load vs Ollama's `5,033.0 ms`, `2.82 GB` RSS, `0.4 tok/s` decode vs Ollama's `10.2 tok/s` at `1.97 GB` RSS).
+
+---
+
+## Newly Verified Model Families (`qwen3` & `gemma3`)
+
+| Model | Mode | Load | Prefill | Decode | Turn 2 KV Reuse | Peak RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| `qwen3:0.6b` | `quant-embd` 28/28 | **`715 ms`** | `31.1 tok/s` | **`25.5 tok/s`** | **`148.9 ms`** (72/90 reused) | **`~1.00 GB`** |
+| `qwen3:0.6b` | Streaming 4/28 | **`733 ms`** | `14.0 tok/s` | `2.0 tok/s` | — | **`440 MB`** |
+| `gemma3:1b` | `FullRam` | `12,221 ms` | `11.5 tok/s` | **`16.2 tok/s`** | Clean reset (`15.2 tok/s`)* | `~4.6 GB` |
+
+*\*Candle `0.11.1`'s `quantized_gemma3` hits an `F32`/`U32` mask dtype mismatch on multi-token prefill when `index_pos > 0`; `bluekee` automatically resets and re-prefills from `0` for `gemma3`.*
+
+- Live streaming `<think>` verified on `qwen3:0.6b` (`/api/chat` with `think: true`, `stream: true`): `432` chars routed to `thinking` before final content (`\n\n15 +`).
+- Live streaming `<tool_call>` verified on `qwen2.5:0.5b` (`/api/chat` with `tools`, `stream: true`): `1` structured tool call emitted cleanly.
+
+---
+
 ## Reproducing
 
 ```bash
